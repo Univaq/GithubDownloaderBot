@@ -351,7 +351,7 @@ PY
 }
 
 write_local_api_settings() {
-  python3 - "$INSTALL_DIR/.env" "$LOCAL_API_URL" <<'PY'
+  python3 - "$INSTALL_DIR/.env" "$LOCAL_API_URL" "$1" <<'PY'
 import os
 import sys
 import tempfile
@@ -361,6 +361,7 @@ path = Path(sys.argv[1])
 updates = {
     "USE_LOCAL_BOT_API": "true",
     "LOCAL_BOT_API_URL": sys.argv[2],
+    "MAX_DOWNLOAD_MB": sys.argv[3],
 }
 lines = path.read_text().splitlines()
 seen = set()
@@ -457,7 +458,7 @@ start_local_api_container() {
 }
 
 local_api_setup() {
-  local api_id api_hash mode
+  local api_id api_hash mode max_mb
   need_root || return 1
   safe_install_path || return 1
   service_installed || {
@@ -485,6 +486,12 @@ local_api_setup() {
   printf '\n'
   [[ "$api_hash" =~ ^[A-Fa-f0-9]{32}$ ]] || {
     die "The API Hash must be exactly 32 hexadecimal characters."
+    return 1
+  }
+  read -r -p "Maximum GitHub file size in MB [2000] (1-2000): " max_mb
+  max_mb="${max_mb:-2000}"
+  [[ "$max_mb" =~ ^[0-9]+$ ]] && (( max_mb >= 1 && max_mb <= 2000 )) || {
+    die "The maximum file size must be between 1 and 2000 MB."
     return 1
   }
 
@@ -527,7 +534,7 @@ ENV
     fi
   fi
 
-  write_local_api_settings
+  write_local_api_settings "$max_mb"
 
   if ! telegram_api_request "local-check"; then
     warn "Local API configuration was saved, but its connection test failed. The bot remains stopped; inspect Local API logs and retry setup."
@@ -668,6 +675,10 @@ uninstall_app() {
   rm -rf -- "${INSTALL_DIR}/.venv"
 
   if [[ "$mode" == "full" ]]; then
+    if command -v docker >/dev/null 2>&1; then
+      docker rm -f "$LOCAL_API_CONTAINER" >/dev/null 2>&1 || true
+    fi
+    rm -rf -- "$LOCAL_API_ENV_DIR"
     rm -rf -- "$INSTALL_DIR"
   elif [[ -d "$INSTALL_DIR" ]]; then
     find "$INSTALL_DIR" -mindepth 1 -maxdepth 1 \
