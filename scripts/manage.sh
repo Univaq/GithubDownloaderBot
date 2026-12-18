@@ -171,6 +171,9 @@ fix_permissions() {
   chown -R "${SERVICE_USER}:${SERVICE_GROUP}" "${INSTALL_DIR}/data" "${INSTALL_DIR}/downloads"
   chmod 750 "$INSTALL_DIR" "${INSTALL_DIR}/data" "${INSTALL_DIR}/downloads"
   chmod 600 "${INSTALL_DIR}/.env"
+  if [[ -d "$INSTALL_DIR/data/telegram-bot-api" ]]; then
+    chown -R 101:101 "$INSTALL_DIR/data/telegram-bot-api"
+  fi
 }
 
 install_app() {
@@ -488,6 +491,7 @@ local_api_setup() {
     die "The API Hash must be exactly 32 hexadecimal characters."
     return 1
   }
+  info "The bot checks free disk space before each download; 2000 MB requires more than 2 GB free."
   read -r -p "Maximum GitHub file size in MB [2000] (1-2000): " max_mb
   max_mb="${max_mb:-2000}"
   [[ "$max_mb" =~ ^[0-9]+$ ]] && (( max_mb >= 1 && max_mb <= 2000 )) || {
@@ -673,11 +677,11 @@ uninstall_app() {
   systemctl daemon-reload
   systemctl reset-failed "$SERVICE_NAME" 2>/dev/null || true
   rm -rf -- "${INSTALL_DIR}/.venv"
+  if command -v docker >/dev/null 2>&1; then
+    docker rm -f "$LOCAL_API_CONTAINER" >/dev/null 2>&1 || true
+  fi
 
   if [[ "$mode" == "full" ]]; then
-    if command -v docker >/dev/null 2>&1; then
-      docker rm -f "$LOCAL_API_CONTAINER" >/dev/null 2>&1 || true
-    fi
     rm -rf -- "$LOCAL_API_ENV_DIR"
     rm -rf -- "$INSTALL_DIR"
   elif [[ -d "$INSTALL_DIR" ]]; then
