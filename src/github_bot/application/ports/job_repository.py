@@ -8,6 +8,17 @@ from github_bot.domain.entities.download_job import DownloadJob, JobStatus
 class JobRepository(Protocol):
     async def get_by_id(self, job_id: int) -> DownloadJob | None: ...
 
+    async def enqueue_selection(
+        self,
+        selection_id: str,
+        user_id: int,
+        queue_message_id: int | None,
+        queue_chat_id: int | None,
+        *,
+        max_queue_size: int,
+        max_active_per_user: int,
+    ) -> int | None: ...
+
     async def claim_next(self) -> DownloadJob | None: ...
 
     async def set_status(
