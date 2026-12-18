@@ -1,8 +1,7 @@
-"""Bridge the domain repository to the legacy dictionary-based worker.
+"""Adapt the SQLite job repository to the download worker payload contract.
 
-This adapter is intentionally not wired into the production worker loop yet.
-It keeps claiming and terminal status updates on the same repository instance,
-so the eventual cutover cannot accidentally mix persistence implementations.
+Claims and terminal state transitions are delegated to the same repository
+instance, keeping the production worker on one persistence implementation.
 """
 
 from github_bot.application.ports.job_repository import JobRepository
