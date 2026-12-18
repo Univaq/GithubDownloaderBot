@@ -1,25 +1,30 @@
 #!/usr/bin/env python3
-"""Reproducible SQLite queue benchmark (no network or bot token required).
+"""Benchmark the production SQLiteJobRepository against a real initialized schema.
 
 Example:
-    python scripts/benchmark_sqlite_queue.py --jobs 50000 --enqueues 1000 --claims 500
+    python scripts/benchmark_sqlite_queue.py --jobs 50000 --enqueues 100 --claims 500 --claim-workers 4
 """
 from __future__ import annotations
 
 import argparse
-from concurrent.futures import ThreadPoolExecutor
+import asyncio
 import json
 import math
-import sqlite3
 import statistics
 import tempfile
-import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
+
+import aiosqlite
+
+import repositories.database_connection as database_connection
+from github_bot.infrastructure.database.sqlite_job_repository import SQLiteJobRepository
+from repositories.database import initialize_database
 
 
 CLAIM_SQL = """
-SELECT queued.id
+SELECT queued.*
 FROM jobs AS queued
 WHERE queued.status = 'queued'
 ORDER BY (
@@ -38,14 +43,12 @@ def percentile(values: list[float], fraction: float) -> float:
     return ordered[index]
 
 
-def summarize(values: list[float], wall_clock_seconds: float) -> dict[str, float]:
+def summarize(values: list[float], wall_clock_seconds: float) -> dict[str, object]:
     return {
         "operations": len(values),
         "wall_clock_seconds": round(wall_clock_seconds, 4),
         "ops_per_second": round(len(values) / wall_clock_seconds, 2)
-        if wall_clock_seconds
-        else 0,
-        "sum_operation_latency_seconds": round(sum(values) / 1000, 4),
+        if wall_clock_seconds else 0,
         "latency_ms": {
             "median": round(statistics.median(values), 3),
             "p95": round(percentile(values, 0.95), 3),
@@ -55,175 +58,89 @@ def summarize(values: list[float], wall_clock_seconds: float) -> dict[str, float
     }
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--jobs", type=int, default=50_000)
-    parser.add_argument("--enqueues", type=int, default=100)
-    parser.add_argument("--claims", type=int, default=500)
-    parser.add_argument("--claim-workers", type=int, default=4)
-    args = parser.parse_args()
-    if min(args.jobs, args.enqueues, args.claims, args.claim_workers) < 1:
-        parser.error("all benchmark counts must be positive")
-    if args.enqueues > 100:
-        parser.error("enqueues cannot exceed the production global queue limit (100)")
-    if args.claims > args.jobs + args.enqueues:
-        parser.error("claims cannot exceed seeded jobs plus enqueues")
-
+async def run(args: argparse.Namespace) -> None:
     with tempfile.TemporaryDirectory(prefix="ghbot-sqlite-bench-") as directory:
         database = Path(directory) / "benchmark.db"
-        db = sqlite3.connect(database, timeout=30.0)
-        db.execute("PRAGMA journal_mode=WAL")
-        db.execute("PRAGMA synchronous=NORMAL")
-        db.execute("PRAGMA busy_timeout=30000")
-        db.executescript(
-            """
-            CREATE TABLE jobs (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                user_id INTEGER NOT NULL,
-                chat_id INTEGER NOT NULL DEFAULT 0,
-                repo_url TEXT NOT NULL DEFAULT '',
-                job_type TEXT NOT NULL DEFAULT 'source',
-                file_name TEXT,
-                queue_message_id INTEGER,
-                queue_chat_id INTEGER,
-                status TEXT NOT NULL,
-                updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                error TEXT
-            );
-            CREATE TABLE selections (
-                id TEXT PRIMARY KEY,
-                user_id INTEGER NOT NULL,
-                chat_id INTEGER NOT NULL,
-                download_url TEXT NOT NULL,
-                job_type TEXT NOT NULL,
-                file_name TEXT
-            );
-            CREATE INDEX idx_jobs_status_id ON jobs(status, id);
-            CREATE INDEX idx_jobs_terminal_updated ON jobs(status, updated_at);
-            CREATE INDEX idx_jobs_user_status ON jobs(user_id, status);
-            """
-        )
-        db.executemany(
-            """INSERT INTO selections
-               (id, user_id, chat_id, download_url, job_type, file_name)
-               VALUES (?, ?, ?, ?, 'source', NULL)""",
-            (
-                (f"selection-{i}", 1000 + i, 1000 + i, f"https://example.test/{i}.zip")
-                for i in range(args.enqueues)
-            ),
-        )
-        db.commit()
-        db.execute("ANALYZE")
+        # Use the same schema/migrations and WAL setup as the bot bootstrap.
+        database_connection.settings = SimpleNamespace(database_path=database)
+        await initialize_database()
+        repository = SQLiteJobRepository(database)
 
-        plan = [
-            {"id": row[0], "parent": row[1], "detail": row[3]}
-            for row in db.execute("EXPLAIN QUERY PLAN " + CLAIM_SQL)
-        ]
+        async with aiosqlite.connect(database) as db:
+            await db.executemany(
+                """INSERT INTO selections
+                   (id, user_id, chat_id, download_url, file_name, job_type)
+                   VALUES (?, ?, ?, ?, ?, 'source')""",
+                (
+                    (f"selection-{i}", 1000 + i, 1000 + i,
+                     f"https://example.test/{i}.zip", f"{i}.zip")
+                    for i in range(args.enqueues)
+                ),
+            )
+            await db.commit()
 
         enqueue_latencies: list[float] = []
         enqueue_started = time.perf_counter()
         for i in range(args.enqueues):
             started = time.perf_counter()
-            db.execute("BEGIN IMMEDIATE")
-            selection = db.execute(
-                "SELECT * FROM selections WHERE id = ?", (f"selection-{i}",)
-            ).fetchone()
-            if selection is None:
-                db.rollback()
-                raise RuntimeError("Benchmark selection unexpectedly missing")
-            queued = db.execute(
-                "SELECT COUNT(*) FROM jobs WHERE status = 'queued'"
-            ).fetchone()[0]
-            active = db.execute(
-                """SELECT COUNT(*) FROM jobs
-                   WHERE user_id = ? AND status IN ('queued', 'running', 'delivering')""",
-                (selection[1],),
-            ).fetchone()[0]
-            if queued >= 100 or active >= 5:
-                db.rollback()
-                raise RuntimeError("Benchmark enqueue unexpectedly hit a queue limit")
-            db.execute(
-                """INSERT INTO jobs
-                   (user_id, chat_id, repo_url, job_type, file_name,
-                    queue_message_id, queue_chat_id, status)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, 'queued')""",
-                (selection[1], selection[2], selection[3], selection[4], selection[5], None, None),
+            result = await repository.enqueue_selection(
+                f"selection-{i}", 1000 + i, None, None,
+                max_queue_size=100, max_active_per_user=5,
             )
-            db.execute("DELETE FROM selections WHERE id = ?", (f"selection-{i}",))
-            db.commit()
+            if not result.accepted:
+                raise RuntimeError(f"Production repository rejected enqueue: {result}")
             enqueue_latencies.append((time.perf_counter() - started) * 1000)
         enqueue_elapsed = time.perf_counter() - enqueue_started
 
-        # Seed the large backlog only after the enqueue phase: production
-        # rejects new work once the global queued-job limit (100) is reached.
-        db.executemany(
-            "INSERT INTO jobs(user_id, status) VALUES (?, 'queued')",
-            ((job_id % 1000, ) for job_id in range(args.jobs)),
-        )
-        db.commit()
-        db.execute("ANALYZE")
+        # Large backlog is separate from the bounded enqueue phase.
+        async with aiosqlite.connect(database) as db:
+            await db.executemany(
+                """INSERT INTO jobs (user_id, chat_id, repo_url, status)
+                   VALUES (?, ?, ?, 'queued')""",
+                (
+                    (job_id % 1000, job_id % 1000,
+                     f"https://example.test/backlog-{job_id}.zip")
+                    for job_id in range(args.jobs)
+                ),
+            )
+            await db.commit()
+            await db.execute("ANALYZE")
+            cursor = await db.execute("EXPLAIN QUERY PLAN " + CLAIM_SQL)
+            plan = [
+                {"id": row[0], "parent": row[1], "detail": row[3]}
+                for row in await cursor.fetchall()
+            ]
 
-        plan = [
-            {"id": row[0], "parent": row[1], "detail": row[3]}
-            for row in db.execute("EXPLAIN QUERY PLAN " + CLAIM_SQL)
-        ]
-        db.close()
-
-        latencies_lock = threading.Lock()
         claim_latencies: list[float] = []
-        claim_errors: list[str] = []
         claimed_ids: list[int] = []
-        next_claim = 0
-        claim_counter_lock = threading.Lock()
+        claim_errors: list[str] = []
 
-        def claim_batch() -> None:
-            nonlocal next_claim
-            connection = sqlite3.connect(database, timeout=30.0)
-            connection.execute("PRAGMA busy_timeout=30000")
-            while True:
-                with claim_counter_lock:
-                    if next_claim >= args.claims:
-                        break
-                    next_claim += 1
+        async def claim_batch(count: int) -> None:
+            for _ in range(count):
                 started = time.perf_counter()
                 try:
-                    connection.execute("BEGIN IMMEDIATE")
-                    row = connection.execute(CLAIM_SQL).fetchone()
-                    if row is None:
-                        connection.rollback()
-                        raise RuntimeError("Queue unexpectedly empty during concurrent claims")
-                    updated = connection.execute(
-                        """UPDATE jobs SET status='running', updated_at=CURRENT_TIMESTAMP
-                           WHERE id=? AND status='queued'""",
-                        (row[0],),
-                    )
-                    if updated.rowcount != 1:
-                        connection.rollback()
-                        raise RuntimeError("Claim compare-and-set unexpectedly failed")
-                    connection.commit()
-                    latency = (time.perf_counter() - started) * 1000
-                    with latencies_lock:
-                        claim_latencies.append(latency)
-                        claimed_ids.append(int(row[0]))
+                    job = await repository.claim_next()
+                    elapsed = (time.perf_counter() - started) * 1000
+                    if job is None:
+                        raise RuntimeError("Production repository returned no queued job")
+                    claim_latencies.append(elapsed)
+                    claimed_ids.append(job.id)
                 except Exception as exc:
-                    connection.rollback()
-                    with latencies_lock:
-                        claim_errors.append(str(exc))
-                    break
-            connection.close()
+                    claim_errors.append(repr(exc))
+                    return
 
+        counts = [args.claims // args.claim_workers] * args.claim_workers
+        for index in range(args.claims % args.claim_workers):
+            counts[index] += 1
         claim_started = time.perf_counter()
-        with ThreadPoolExecutor(max_workers=args.claim_workers) as pool:
-            futures = [pool.submit(claim_batch) for _ in range(args.claim_workers)]
-            for future in futures:
-                future.result()
+        await asyncio.gather(*(claim_batch(count) for count in counts))
         claim_elapsed = time.perf_counter() - claim_started
 
-        final_db = sqlite3.connect(database, timeout=30.0)
-        remaining_queued = final_db.execute(
-            "SELECT COUNT(*) FROM jobs WHERE status='queued'"
-        ).fetchone()[0]
-        final_db.close()
+        async with aiosqlite.connect(database) as db:
+            cursor = await db.execute(
+                "SELECT COUNT(*) FROM jobs WHERE status = 'queued'"
+            )
+            remaining_queued = int((await cursor.fetchone())[0])
 
         uses_user_status = any("idx_jobs_user_status" in item["detail"] for item in plan)
         uses_queue_index = any(
@@ -232,6 +149,8 @@ def main() -> None:
             for index_name in ("idx_jobs_status_id", "idx_jobs_user_status")
         )
         report = {
+            "repository": "SQLiteJobRepository (production implementation)",
+            "schema": "initialize_database() production schema and migrations",
             "database": "SQLite WAL, synchronous=NORMAL",
             "seeded_jobs": args.jobs,
             "enqueue": summarize(enqueue_latencies, enqueue_elapsed),
@@ -254,7 +173,23 @@ def main() -> None:
             or len(claim_latencies) != args.claims
             or len(set(claimed_ids)) != args.claims
         ):
-            raise SystemExit("Concurrent claim benchmark did not complete unique claims")
+            raise SystemExit("Production repository benchmark did not complete unique claims")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--jobs", type=int, default=50_000)
+    parser.add_argument("--enqueues", type=int, default=100)
+    parser.add_argument("--claims", type=int, default=500)
+    parser.add_argument("--claim-workers", type=int, default=4)
+    args = parser.parse_args()
+    if min(args.jobs, args.enqueues, args.claims, args.claim_workers) < 1:
+        parser.error("all benchmark counts must be positive")
+    if args.enqueues > 100:
+        parser.error("enqueues cannot exceed the production global queue limit (100)")
+    if args.claims > args.jobs + args.enqueues:
+        parser.error("claims cannot exceed seeded jobs plus enqueues")
+    asyncio.run(run(args))
 
 
 if __name__ == "__main__":
