@@ -5,7 +5,7 @@ set -Eeuo pipefail
 
 readonly REPO_URL="https://github.com/Univaq/GithubDownloaderBot.git"
 readonly REPO_BRANCH="main"
-readonly INSTALL_DIR="/opt/github-downloader-bot"
+readonly BOOTSTRAP_INSTALL_DIR="/opt/github-downloader-bot"
 
 C_RESET="" C_BOLD="" C_CYAN="" C_GREEN="" C_YELLOW="" C_RED=""
 if [[ -t 1 && -z "${NO_COLOR:-}" ]]; then
@@ -69,9 +69,9 @@ install_bootstrap_dependencies() {
 }
 
 prepare_project() {
-  if [[ -d "$INSTALL_DIR/.git" ]]; then
+  if [[ -d "$BOOTSTRAP_INSTALL_DIR/.git" ]]; then
     say "Existing project installation found."
-    local_git() { git -c "safe.directory=$INSTALL_DIR" -C "$INSTALL_DIR" "$@"; }
+    local_git() { git -c "safe.directory=$BOOTSTRAP_INSTALL_DIR" -C "$BOOTSTRAP_INSTALL_DIR" "$@"; }
     local_git remote get-url origin >/dev/null 2>&1 ||
       fail "The existing project directory has no valid Git origin."
     if [[ -n "$(local_git status --porcelain)" ]]; then
@@ -96,23 +96,23 @@ prepare_project() {
     return
   fi
 
-  if [[ -e "$INSTALL_DIR" ]]; then
-    fail "$INSTALL_DIR already exists but is not a Git checkout. Move it aside or back it up, then run this installer again. Nothing was deleted."
+  if [[ -e "$BOOTSTRAP_INSTALL_DIR" ]]; then
+    fail "$BOOTSTRAP_INSTALL_DIR already exists but is not a Git checkout. Move it aside or back it up, then run this installer again. Nothing was deleted."
   fi
 
   say "Downloading the official ${REPO_BRANCH} branch..."
-  install -d -m 755 "$(dirname "$INSTALL_DIR")"
-  git clone --depth 1 --branch "$REPO_BRANCH" "$REPO_URL" "$INSTALL_DIR"
-  ok "Project files downloaded to $INSTALL_DIR."
+  install -d -m 755 "$(dirname "$BOOTSTRAP_INSTALL_DIR")"
+  git clone --depth 1 --branch "$REPO_BRANCH" "$REPO_URL" "$BOOTSTRAP_INSTALL_DIR"
+  ok "Project files downloaded to $BOOTSTRAP_INSTALL_DIR."
 }
 
 launch_manager() {
-  [[ -f "$INSTALL_DIR/bot.py" && -f "$INSTALL_DIR/pyproject.toml" ]] ||
+  [[ -f "$BOOTSTRAP_INSTALL_DIR/bot.py" && -f "$BOOTSTRAP_INSTALL_DIR/pyproject.toml" ]] ||
     fail "The downloaded repository does not look like the expected application."
-  chmod 750 "$INSTALL_DIR/install.sh"
+  chmod 750 "$BOOTSTRAP_INSTALL_DIR/install.sh"
   say "Opening the built-in management dashboard..."
-  cd "$INSTALL_DIR"
-  exec bash "$INSTALL_DIR/install.sh" --menu
+  cd "$BOOTSTRAP_INSTALL_DIR"
+  exec bash "$BOOTSTRAP_INSTALL_DIR/install.sh" --menu
 }
 
 main() {
@@ -129,7 +129,14 @@ main() {
 SERVICE_NAME="github-downloader-bot"
 SERVICE_USER="githubbot"
 SERVICE_GROUP="githubbot"
-SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+SCRIPT_PATH="${BASH_SOURCE[0]:-}"
+if [[ -n "$SCRIPT_PATH" ]]; then
+  SCRIPT_DIR="$(cd -- "$(dirname -- "$SCRIPT_PATH")" && pwd -P)"
+else
+  # The downloaded bootstrap is evaluated by `bash -c`, where BASH_SOURCE is empty.
+  # The manager is re-executed from the real checkout before this path is used.
+  SCRIPT_DIR="$BOOTSTRAP_INSTALL_DIR"
+fi
 SOURCE_DIR="$SCRIPT_DIR"
 INSTALL_DIR="$SOURCE_DIR"
 PYTHON_BIN=""
