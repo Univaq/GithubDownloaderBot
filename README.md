@@ -93,7 +93,7 @@ python -m compileall -q bot.py handlers keyboards repositories services workers 
 python -m pytest -q
 ```
 
-On Windows, use the Python 3.12 environment created above. The GitHub Actions workflow is currently configured for manual dispatch only; pushes and pull requests do not start it automatically.
+GitHub Actions runs automatically on pushes to branches matching `work/**`, and can also be started manually with `workflow_dispatch`. The workflow uses Python 3.12 and runs compilation, a bot import smoke test, and the unit test suite.
 
 ## Architecture
 
