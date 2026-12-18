@@ -6,11 +6,34 @@ from github_bot.domain.exceptions import InvalidJobStateError, JobNotFoundError,
 
 
 class JobService:
-    def __init__(self, repository: JobRepository, max_queue_size: int) -> None:
-        if max_queue_size < 1:
-            raise ValueError("max_queue_size must be positive")
+    def __init__(
+        self,
+        repository: JobRepository,
+        max_queue_size: int,
+        max_active_per_user: int = 5,
+    ) -> None:
+        if max_queue_size < 1 or max_active_per_user < 1:
+            raise ValueError("queue limits must be positive")
         self._repository = repository
         self._max_queue_size = max_queue_size
+        self._max_active_per_user = max_active_per_user
+
+    async def enqueue_selection(
+        self,
+        selection_id: str,
+        user_id: int,
+        queue_message_id: int | None,
+        queue_chat_id: int | None,
+    ) -> int | None:
+        """Queue a valid selection while enforcing limits in one DB transaction."""
+        return await self._repository.enqueue_selection(
+            selection_id,
+            user_id,
+            queue_message_id,
+            queue_chat_id,
+            max_queue_size=self._max_queue_size,
+            max_active_per_user=self._max_active_per_user,
+        )
 
     async def get_job(self, job_id: int) -> DownloadJob:
         job = await self._repository.get_by_id(job_id)
