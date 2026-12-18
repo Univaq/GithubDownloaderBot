@@ -1,3 +1,5 @@
+import asyncio
+
 import aiosqlite
 import pytest
 
@@ -34,8 +36,6 @@ async def test_database_integrity_after_concurrent_initialization(
 ):
     database_path = tmp_path / "integrity.db"
     monkeypatch.setattr(settings, "database_path", database_path)
-
-    import asyncio
 
     await asyncio.gather(
         *(initialize_database() for _ in range(5))
