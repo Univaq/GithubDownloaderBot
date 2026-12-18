@@ -344,8 +344,13 @@ def readme_download_keyboard(
 
 
 def search_keyboard() -> InlineKeyboardMarkup:
+    """Offer a direct retry/search action after an unsuccessful lookup."""
     builder = InlineKeyboardBuilder()
 
+    builder.button(
+        text="🔎 Search by Author / Project",
+        callback_data=_validate_callback_data("search:again"),
+    )
     add_back_button(
         builder,
         "menu:main",
