@@ -125,3 +125,35 @@ async def test_api_get_caps_retry_after(monkeypatch):
     await service._get("/test")
 
     assert delays == [10.0]
+
+
+
+@pytest.mark.asyncio
+async def test_api_get_classifies_secondary_rate_limit_without_headers():
+    service = object.__new__(GitHubService)
+    service.client = FakeClient([
+        _response(
+            403,
+            payload={"message": "You have exceeded a secondary rate limit."},
+        ),
+    ])
+
+    with pytest.raises(GitHubRateLimitError):
+        await service._get("/test")
+
+    assert service.client.calls == 1
+
+
+@pytest.mark.asyncio
+async def test_api_get_does_not_misclassify_permission_denied_as_rate_limit():
+    from services.github import GitHubError
+
+    service = object.__new__(GitHubService)
+    service.client = FakeClient([
+        _response(403, payload={"message": "Resource not accessible by integration"}),
+    ])
+
+    with pytest.raises(GitHubError, match="HTTP 403"):
+        await service._get("/test")
+
+    assert service.client.calls == 1
