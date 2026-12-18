@@ -114,6 +114,32 @@ async def test_job_queue_index_matches_claim_order(tmp_path, monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_per_user_active_job_count_uses_composite_index(tmp_path, monkeypatch):
+    database_path = tmp_path / "user-status-index.db"
+    use_database_path(monkeypatch, database_path)
+    await initialize_database()
+
+    async with aiosqlite.connect(database_path) as db:
+        cursor = await db.execute(
+            """
+            EXPLAIN QUERY PLAN
+            SELECT COUNT(*) FROM jobs
+            WHERE user_id = ? AND status IN ('queued', 'running', 'delivering')
+            """,
+            (42,),
+        )
+        plan = " ".join(str(row) for row in await cursor.fetchall())
+        cursor = await db.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'index'"
+        )
+        indexes = {row[0] for row in await cursor.fetchall()}
+
+    assert "idx_jobs_user_status" in indexes
+    assert "idx_jobs_user_status" in plan
+
+
+
+@pytest.mark.asyncio
 async def test_startup_retention_prunes_old_terminal_jobs_and_expired_selections(
     tmp_path, monkeypatch
 ):
