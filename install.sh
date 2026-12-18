@@ -102,6 +102,7 @@ main() {
   install_bootstrap_dependencies
   prepare_project
   launch_manager
+}
 
 # Embedded management dashboard
 
