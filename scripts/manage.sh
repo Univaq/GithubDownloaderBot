@@ -143,7 +143,8 @@ install_app() {
 
   chown -R root:"$SERVICE_GROUP" "$INSTALL_DIR"
   chmod 750 "$INSTALL_DIR"
-  chown "$SERVICE_USER:$SERVICE_GROUP" "$INSTALL_DIR/.env" "$INSTALL_DIR/data" "$INSTALL_DIR/downloads"
+  chown "$SERVICE_USER:$SERVICE_GROUP" "$INSTALL_DIR/.env"
+  chown -R "$SERVICE_USER:$SERVICE_GROUP" "$INSTALL_DIR/data" "$INSTALL_DIR/downloads"
   chmod 600 "$INSTALL_DIR/.env"
   chmod 750 "$INSTALL_DIR/data" "$INSTALL_DIR/downloads"
 
