@@ -55,6 +55,22 @@ def env_int(
     return number
 
 
+def load_allowed_user_ids() -> frozenset[int]:
+    raw_value = os.getenv("ALLOWED_USER_IDS", "").strip()
+    if not raw_value:
+        return frozenset()
+
+    user_ids: set[int] = set()
+    for item in raw_value.split(","):
+        item = item.strip()
+        if not item:
+            continue
+        if not item.isdigit() or int(item) <= 0:
+            raise RuntimeError("ALLOWED_USER_IDS must be a comma-separated list of positive Telegram user IDs.")
+        user_ids.add(int(item))
+    return frozenset(user_ids)
+
+
 @dataclass(frozen=True)
 class Settings:
     bot_token: str
@@ -66,6 +82,8 @@ class Settings:
     max_concurrent_jobs: int
     max_queue_size: int
     max_download_bytes: int
+    access_mode: str
+    allowed_user_ids: frozenset[int]
 
     @classmethod
     def load(cls) -> "Settings":
@@ -100,6 +118,10 @@ class Settings:
                 "LOCAL_BOT_API_URL must be a valid HTTP(S) base URL."
             )
 
+        access_mode = os.getenv("ACCESS_MODE", "public").strip().lower()
+        if access_mode not in {"public", "private"}:
+            raise RuntimeError("ACCESS_MODE must be either 'public' or 'private'.")
+
         max_download_mb = env_int(
             "MAX_DOWNLOAD_MB",
             default=49,
@@ -125,6 +147,8 @@ class Settings:
                 default=100,
             ),
             max_download_bytes=max_download_mb * 1024 * 1024,
+            access_mode=access_mode,
+            allowed_user_ids=load_allowed_user_ids(),
         )
 
 
