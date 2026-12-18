@@ -1,6 +1,6 @@
 """Deprecated adapter for tests and external legacy worker integrations."""
 
-from repositories.jobs import claim_next_job, fail_job, finish_job
+from repositories.job_queue import claim_next_job, fail_job, finish_job
 
 
 class LegacyWorkerPersistence:
