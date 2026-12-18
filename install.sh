@@ -157,7 +157,7 @@ esac
 SOURCE_DIR="$SCRIPT_DIR"
 INSTALL_DIR="$SOURCE_DIR"
 PYTHON_BIN=""
-VERSION="2.1.0"
+VERSION="1.0.0"
 
 # Terminal styling (automatically disabled when output is not interactive).
 if [[ -t 1 && -z "${NO_COLOR:-}" ]]; then
