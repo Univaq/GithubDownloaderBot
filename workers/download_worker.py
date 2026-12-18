@@ -33,7 +33,7 @@ class WorkerJobGateway(Protocol):
 
 
 class LegacyWorkerPersistence:
-    """Adapt the existing repository functions to the worker gateway contract."""
+    """Deprecated compatibility adapter; production must inject the SQLite gateway."""
 
     async def claim_next_payload(self) -> dict[str, object] | None:
         return await claim_next_job()
@@ -418,9 +418,12 @@ async def worker_loop(
     job_gateway: WorkerJobGateway | None = None,
 ) -> None:
     """Claim and process jobs concurrently up to the configured limit."""
-    gateway: WorkerJobGateway = (
-        job_gateway if job_gateway is not None else LegacyWorkerPersistence()
-    )
+    if job_gateway is None:
+        raise ValueError(
+            "A job gateway must be injected; use SQLiteWorkerJobGateway "
+            "for the production worker."
+        )
+    gateway = job_gateway
     max_concurrent = max(1, settings.max_concurrent_jobs)
     active_tasks: set[asyncio.Task[None]] = set()
 
