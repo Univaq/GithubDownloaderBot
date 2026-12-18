@@ -17,26 +17,13 @@ async def start_handler(
 
     await message.answer(
         "🐙 <b>Welcome to GitHub Downloader!</b>\n\n"
-        "Explore public GitHub projects and bring their files straight into Telegram.\n\n"
-        "<b>What can I do?</b>\n"
-        "🔎 <b>Find repositories</b> — search by project name, repository name, "
-        "owner/repository, or keywords. You can also paste a GitHub link.\n"
-        "📦 <b>Download source code</b> — get a repository as a ZIP archive.\n"
-        "🚀 <b>Explore releases</b> — browse published releases and choose the assets "
-        "you want to download.\n"
-        "📄 <b>Read or download README</b> — view available README files and receive "
-        "the selected document.\n"
-        "⭐ <b>Save favorites</b> — keep useful repositories for quick access.\n"
-        "🕘 <b>Recent searches</b> — revisit searches you made earlier.\n"
-        "⏳ <b>Download queue</b> — downloads are processed in the background, "
-        "with status and completion messages.\n\n"
-        "<b>Try it now</b>\n"
-        "Send a GitHub URL, for example:\n"
+        "Search public GitHub repositories, download source ZIPs and release assets, "
+        "read README files, and save favorites.\n\n"
+        "<b>Get started</b>\n"
+        "Send a repository URL, for example:\n"
         "<code>https://github.com/owner/repository</code>\n"
-        "Or search with a name such as <code>telegram bot</code> or "
-        "<code>owner/repository</code>.\n\n"
-        "Choose <b>Search GitHub</b> below to get started. Send /help anytime "
-        "to see the guide and available commands.",
+        "Or search by project name or <code>owner/repository</code>.\n\n"
+        "Tap <b>Search GitHub</b> below. Use /help for the full guide.",
         reply_markup=main_keyboard(),
         parse_mode="HTML",
         disable_web_page_preview=True,
