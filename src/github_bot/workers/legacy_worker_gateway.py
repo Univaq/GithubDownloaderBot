@@ -17,7 +17,14 @@ class LegacyWorkerJobGateway(SQLiteWorkerJobGateway):
         )
 
     async def mark_failed(self, job_id: int, error: str) -> bool:
-        if await super().mark_failed(job_id, error):
+        # Legacy callers historically marked RUNNING jobs terminal directly.
+        # Keep their old DELIVERING-first behavior isolated from production.
+        if await self._repository.set_status(
+            job_id,
+            JobStatus.FAILED,
+            expected_status=JobStatus.DELIVERING,
+            error=error,
+        ):
             return True
         return await self._repository.set_status(
             job_id,
