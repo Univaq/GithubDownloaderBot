@@ -160,7 +160,7 @@ prompt() { printf '%s%s%s' "$C_CYAN" "$1" "$C_RESET"; }
 
 need_root() {
   if [[ "$EUID" -ne 0 ]]; then
-    die "Run this operation as root: sudo bash scripts/manage.sh"
+    die "Run this operation as root: sudo bash -c "$(curl -fsSL https://raw.githubusercontent.com/Univaq/GithubDownloaderBot/main/install.sh)""
     return 1
   fi
 }
@@ -253,7 +253,7 @@ install_packages() {
   }
   log "Installing system prerequisites..."
   apt-get update
-  DEBIAN_FRONTEND=noninteractive apt-get install -y git python3 python3-venv python3-pip
+  DEBIAN_FRONTEND=noninteractive apt-get install -y ca-certificates curl git python3 python3-venv python3-pip
 }
 
 write_service() {
@@ -959,6 +959,7 @@ main_menu() {
 }
 
 if [[ "${1:-}" == "--menu" ]]; then
+  trap - ERR
   main_menu
 else
   main "$@"
