@@ -19,6 +19,8 @@ async def test_expired_selection_is_rejected_and_pruned_on_startup(
         SimpleNamespace(database_path=db_path),
     )
 
+    await initialize_database()
+
     expired_id = await create_selection(
         user_id=10,
         chat_id=20,
