@@ -335,6 +335,11 @@ async def enqueue_download(callback: CallbackQuery):
                 "The download queue is full right now. Please try again shortly.",
                 show_alert=True,
             )
+        elif job_id == -2:
+            await callback.answer(
+                "You already have the maximum number of active downloads (5). Wait for one to finish before adding another.",
+                show_alert=True,
+            )
         else:
             await callback.answer(
                 "This selection is invalid or has already been used. Please select it again. Please select it again.",
