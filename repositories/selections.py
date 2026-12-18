@@ -3,9 +3,6 @@ import secrets
 import aiosqlite
 
 
-
-
-
 SELECTION_TTL_HOURS = 24
 
 
@@ -17,6 +14,15 @@ async def create_selection(
     job_type: str,
 ) -> str:
     async with connect_database() as db:
+        await db.execute("BEGIN IMMEDIATE")
+        await db.execute(
+            """
+            DELETE FROM selections
+            WHERE created_at <= datetime('now', ?)
+            """,
+            (f"-{SELECTION_TTL_HOURS} hours",),
+        )
+
         while True:
             selection_id = secrets.token_urlsafe(8)
 
