@@ -50,7 +50,8 @@ class JobService:
         job = await self.get_job(job_id)
         allowed = {
             JobStatus.QUEUED: {JobStatus.RUNNING, JobStatus.CANCELLED, JobStatus.FAILED},
-            JobStatus.RUNNING: {JobStatus.COMPLETED, JobStatus.FAILED, JobStatus.CANCELLED},
+            JobStatus.RUNNING: {JobStatus.DELIVERING, JobStatus.FAILED, JobStatus.CANCELLED},
+            JobStatus.DELIVERING: {JobStatus.COMPLETED, JobStatus.FAILED},
             JobStatus.COMPLETED: set(),
             JobStatus.FAILED: set(),
             JobStatus.CANCELLED: set(),
