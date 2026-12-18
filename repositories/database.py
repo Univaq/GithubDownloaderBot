@@ -50,6 +50,9 @@ ON jobs(status, id);
 CREATE INDEX IF NOT EXISTS idx_jobs_user_created
 ON jobs(user_id, created_at);
 
+CREATE INDEX IF NOT EXISTS idx_jobs_user_status
+ON jobs(user_id, status);
+
 CREATE TABLE IF NOT EXISTS selections (
     id TEXT PRIMARY KEY,
     user_id INTEGER NOT NULL,
@@ -167,6 +170,13 @@ async def _initialize_database_locked() -> None:
                 """
                 CREATE INDEX IF NOT EXISTS idx_jobs_terminal_updated
                 ON jobs(status, updated_at)
+                """
+            )
+
+            await db.execute(
+                """
+                CREATE INDEX IF NOT EXISTS idx_jobs_user_status
+                ON jobs(user_id, status)
                 """
             )
 
