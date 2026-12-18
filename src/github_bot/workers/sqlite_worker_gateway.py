@@ -21,8 +21,22 @@ class SQLiteWorkerJobGateway:
             return None
         return to_legacy_worker_payload(job)
 
-    async def mark_completed(self, job_id: int) -> bool:
+    async def mark_delivering(self, job_id: int) -> bool:
+        """Persist the non-retryable delivery boundary before calling Telegram."""
         return await self._repository.set_status(
+            job_id,
+            JobStatus.DELIVERING,
+            expected_status=JobStatus.RUNNING,
+        )
+
+    async def mark_completed(self, job_id: int) -> bool:
+        # RUNNING remains accepted for compatibility with non-production test
+        # gateways; the SQLite production path transitions through DELIVERING.
+        return await self._repository.set_status(
+            job_id,
+            JobStatus.COMPLETED,
+            expected_status=JobStatus.DELIVERING,
+        ) or await self._repository.set_status(
             job_id,
             JobStatus.COMPLETED,
             expected_status=JobStatus.RUNNING,
@@ -30,6 +44,11 @@ class SQLiteWorkerJobGateway:
 
     async def mark_failed(self, job_id: int, error: str) -> bool:
         return await self._repository.set_status(
+            job_id,
+            JobStatus.FAILED,
+            expected_status=JobStatus.DELIVERING,
+            error=error,
+        ) or await self._repository.set_status(
             job_id,
             JobStatus.FAILED,
             expected_status=JobStatus.RUNNING,
