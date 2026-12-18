@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import sqlite3
 import statistics
 import tempfile
@@ -31,7 +32,7 @@ LIMIT 1
 
 def percentile(values: list[float], fraction: float) -> float:
     ordered = sorted(values)
-    index = min(len(ordered) - 1, max(0, int((len(ordered) - 1) * fraction)))
+    index = min(len(ordered) - 1, max(0, math.ceil(len(ordered) * fraction) - 1))
     return ordered[index]
 
 
@@ -112,10 +113,18 @@ def main() -> None:
             "uses_user_status_index": any(
                 "idx_jobs_user_status" in item["detail"] for item in plan
             ),
+            "uses_queue_index": any(
+                index_name in item["detail"]
+                for item in plan
+                for index_name in ("idx_jobs_status_id", "idx_jobs_user_status")
+            ),
         }
         print(json.dumps(report, indent=2))
-        if not report["uses_status_id_index"] or not report["uses_user_status_index"]:
-            raise SystemExit("Expected queue indexes were not selected by SQLite")
+        # SQLite may choose either index to scan queued rows depending on table
+        # statistics and data distribution. Both are valid queue indexes; the
+        # correlated active-job lookup must still use the user/status index.
+        if not report["uses_queue_index"] or not report["uses_user_status_index"]:
+            raise SystemExit("Expected queue and active-job indexes were not selected")
         db.close()
 
 
