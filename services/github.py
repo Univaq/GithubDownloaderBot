@@ -20,6 +20,7 @@ MAX_API_ATTEMPTS = 3
 API_RETRYABLE_STATUSES = {408, 500, 502, 503, 504}
 API_RETRY_AFTER_CAP_SECONDS = 10.0
 API_RETRY_BASE_SECONDS = 0.5
+MAX_README_BYTES = 1024 * 1024
 
 
 class GitHubError(Exception):
@@ -557,9 +558,21 @@ class GitHubService:
 
         if content and encoding == "base64":
             try:
-                decoded = base64.b64decode(content)
+                # Reject oversized content before allocating the decoded copy.
+                max_encoded_size = ((MAX_README_BYTES + 2) // 3) * 4
+                if len(content) > max_encoded_size:
+                    raise GitHubError(
+                        "README content exceeds the configured size limit."
+                    )
+                decoded = base64.b64decode(content, validate=True)
+                if len(decoded) > MAX_README_BYTES:
+                    raise GitHubError(
+                        "README content exceeds the configured size limit."
+                    )
                 return decoded.decode("utf-8-sig")
-            except (binascii.Error, UnicodeDecodeError) as exc:
+            except GitHubError:
+                raise
+            except (binascii.Error, UnicodeDecodeError, ValueError) as exc:
                 raise GitHubError(
                     "Failed to decode README content."
                 ) from exc
@@ -592,6 +605,9 @@ class GitHubService:
 
             # Do not forward the GitHub API authorization header to
             # a different host.
+            chunks: list[bytes] = []
+            downloaded = 0
+
             async with httpx.AsyncClient(
                 timeout=httpx.Timeout(
                     connect=10.0,
@@ -601,10 +617,31 @@ class GitHubService:
                 ),
                 follow_redirects=False,
             ) as download_client:
-                response = await download_client.get(download_url)
-                response.raise_for_status()
+                async with download_client.stream(
+                    "GET",
+                    download_url,
+                ) as response:
+                    response.raise_for_status()
+                    content_length = response.headers.get("content-length")
+                    if content_length is not None:
+                        if not content_length.isdigit():
+                            raise GitHubError(
+                                "The README server returned an invalid file size."
+                            )
+                        if int(content_length) > MAX_README_BYTES:
+                            raise GitHubError(
+                                "README content exceeds the configured size limit."
+                            )
 
-            return response.content.decode("utf-8-sig")
+                    async for chunk in response.aiter_bytes(64 * 1024):
+                        downloaded += len(chunk)
+                        if downloaded > MAX_README_BYTES:
+                            raise GitHubError(
+                                "README content exceeds the configured size limit."
+                            )
+                        chunks.append(chunk)
+
+            return b"".join(chunks).decode("utf-8-sig")
 
         except GitHubError:
             raise
