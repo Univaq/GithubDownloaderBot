@@ -58,12 +58,14 @@ def summarize(values: list[float], wall_clock_seconds: float) -> dict[str, float
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--jobs", type=int, default=50_000)
-    parser.add_argument("--enqueues", type=int, default=1_000)
+    parser.add_argument("--enqueues", type=int, default=100)
     parser.add_argument("--claims", type=int, default=500)
     parser.add_argument("--claim-workers", type=int, default=4)
     args = parser.parse_args()
     if min(args.jobs, args.enqueues, args.claims, args.claim_workers) < 1:
         parser.error("all benchmark counts must be positive")
+    if args.enqueues > 100:
+        parser.error("enqueues cannot exceed the production global queue limit (100)")
     if args.claims > args.jobs + args.enqueues:
         parser.error("claims cannot exceed seeded jobs plus enqueues")
 
@@ -102,10 +104,6 @@ def main() -> None:
             """
         )
         db.executemany(
-            "INSERT INTO jobs(user_id, status) VALUES (?, 'queued')",
-            ((job_id % 1000, ) for job_id in range(args.jobs)),
-        )
-        db.executemany(
             """INSERT INTO selections
                (id, user_id, chat_id, download_url, job_type, file_name)
                VALUES (?, ?, ?, ?, 'source', NULL)""",
@@ -141,7 +139,7 @@ def main() -> None:
                    WHERE user_id = ? AND status IN ('queued', 'running', 'delivering')""",
                 (selection[1],),
             ).fetchone()[0]
-            if queued >= 100_000 or active >= 5:
+            if queued >= 100 or active >= 5:
                 db.rollback()
                 raise RuntimeError("Benchmark enqueue unexpectedly hit a queue limit")
             db.execute(
@@ -156,6 +154,19 @@ def main() -> None:
             enqueue_latencies.append((time.perf_counter() - started) * 1000)
         enqueue_elapsed = time.perf_counter() - enqueue_started
 
+        # Seed the large backlog only after the enqueue phase: production
+        # rejects new work once the global queued-job limit (100) is reached.
+        db.executemany(
+            "INSERT INTO jobs(user_id, status) VALUES (?, 'queued')",
+            ((job_id % 1000, ) for job_id in range(args.jobs)),
+        )
+        db.commit()
+        db.execute("ANALYZE")
+
+        plan = [
+            {"id": row[0], "parent": row[1], "detail": row[3]}
+            for row in db.execute("EXPLAIN QUERY PLAN " + CLAIM_SQL)
+        ]
         db.close()
 
         latencies_lock = threading.Lock()
