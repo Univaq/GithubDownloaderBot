@@ -9,7 +9,7 @@ async def test_rate_limiter_allows_short_burst_then_blocks():
 
     results = [
         await middleware._consume(123456789)
-        for _ in range(middleware._BURST_CAPACITY.__int__() + 1)
+        for _ in range(int(middleware._BURST_CAPACITY))
     ]
 
     assert all(allowed for allowed, _ in results[:-1])
