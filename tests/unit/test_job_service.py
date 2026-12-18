@@ -104,3 +104,16 @@ async def test_enqueue_selection_delegates_limits_and_telegram_message_ids():
 
     assert result == EnqueueResult.queued(42)
     assert repository.enqueue_args == ("selection", 10, 20, 30, 100, 5)
+
+
+
+@pytest.mark.asyncio
+async def test_running_job_can_enter_delivery_then_complete():
+    repository = FakeJobRepository(make_job(JobStatus.RUNNING))
+    service = JobService(repository, max_queue_size=3)
+
+    await service.transition(1, JobStatus.DELIVERING)
+    assert repository.job.status is JobStatus.DELIVERING
+
+    await service.transition(1, JobStatus.COMPLETED)
+    assert repository.job.status is JobStatus.COMPLETED
