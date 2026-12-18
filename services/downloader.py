@@ -2,6 +2,7 @@
 import asyncio
 import logging
 import os
+import shutil
 import tempfile
 from collections.abc import Awaitable, Callable
 from pathlib import Path
@@ -26,6 +27,10 @@ CHUNK_SIZE = 64 * 1024
 
 MAX_DOWNLOAD_ATTEMPTS = 3
 RETRY_DELAY_SECONDS = 2
+DISK_SAFETY_MARGIN_BYTES = 64 * 1024 * 1024
+
+_disk_budget_lock = asyncio.Lock()
+_reserved_download_bytes = 0
 
 ProgressCallback = Callable[
     [int, int | None],
@@ -33,6 +38,44 @@ ProgressCallback = Callable[
 ]
 
 logger = logging.getLogger(__name__)
+
+
+async def acquire_download_storage() -> None:
+    """Reserve disk capacity for one download through its upload lifecycle."""
+    global _reserved_download_bytes
+
+    reservation = settings.max_download_bytes
+    if not isinstance(reservation, int) or reservation <= 0:
+        raise ValueError("The configured download size limit is invalid.")
+
+    settings.downloads_dir.mkdir(parents=True, exist_ok=True)
+
+    async with _disk_budget_lock:
+        usage = await asyncio.to_thread(shutil.disk_usage, settings.downloads_dir)
+        available = usage.free - _reserved_download_bytes
+        required = reservation + DISK_SAFETY_MARGIN_BYTES
+
+        if available < required:
+            raise OSError(
+                "Insufficient disk space for another download. "
+                f"At least {required // (1024 * 1024)} MB of unreserved "
+                "free space is required."
+            )
+
+        _reserved_download_bytes += reservation
+
+
+async def release_download_storage() -> None:
+    """Release one previously acquired download disk reservation."""
+    global _reserved_download_bytes
+
+    async with _disk_budget_lock:
+        if _reserved_download_bytes < settings.max_download_bytes:
+            logger.error("Download disk reservation accounting underflow")
+            _reserved_download_bytes = 0
+            return
+
+        _reserved_download_bytes -= settings.max_download_bytes
 
 
 def is_allowed_github_url(url: str) -> bool:
