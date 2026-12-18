@@ -2,6 +2,7 @@ import pytest
 
 from github_bot.application.services.job_service import JobService
 from github_bot.domain.entities.download_job import DownloadJob, JobStatus
+from github_bot.domain.entities.enqueue_result import EnqueueResult
 from github_bot.domain.exceptions import InvalidJobStateError, JobNotFoundError, QueueFullError
 
 
@@ -43,7 +44,7 @@ class FakeJobRepository:
             selection_id, user_id, queue_message_id, queue_chat_id,
             max_queue_size, max_active_per_user,
         )
-        return 42
+        return EnqueueResult.queued(42)
 
     async def count_queued(self):
         return self.queued
@@ -73,6 +74,7 @@ async def test_invalid_terminal_transition_is_rejected():
     with pytest.raises(InvalidJobStateError):
         await service.transition(1, JobStatus.CANCELLED)
 
+
 class RacingJobRepository(FakeJobRepository):
     async def get_by_id(self, job_id):
         snapshot = await super().get_by_id(job_id)
@@ -93,17 +95,12 @@ async def test_concurrent_state_change_is_not_overwritten():
     assert repository.updated is None
 
 
-
 @pytest.mark.asyncio
 async def test_enqueue_selection_delegates_limits_and_telegram_message_ids():
     repository = FakeJobRepository()
-    service = JobService(
-        repository,
-        max_queue_size=100,
-        max_active_per_user=5,
-    )
+    service = JobService(repository, max_queue_size=100, max_active_per_user=5)
 
     result = await service.enqueue_selection("selection", 10, 20, 30)
 
-    assert result == 42
+    assert result == EnqueueResult.queued(42)
     assert repository.enqueue_args == ("selection", 10, 20, 30, 100, 5)
