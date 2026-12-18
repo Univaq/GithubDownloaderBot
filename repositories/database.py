@@ -1,4 +1,5 @@
 import asyncio
+import weakref
 
 import aiosqlite
 
@@ -8,7 +9,7 @@ from repositories.database_connection import connect_database
 JOB_RETENTION_DAYS = 30
 JOB_RECOVERY_SCHEMA_VERSION = 2
 SQLITE_INITIALIZATION_RETRY_SECONDS = 30.0
-_DATABASE_INITIALIZATION_LOCK = asyncio.Lock()
+_DATABASE_INITIALIZATION_LOCKS = weakref.WeakKeyDictionary()
 
 
 async def _retry_locked_operation(operation):
@@ -102,9 +103,14 @@ ON favorites(user_id, created_at);
 
 async def initialize_database() -> None:
     """Create schema and apply migrations safely during concurrent process startup."""
-    # Serialize initializers in this process; SQLite retry handling below
-    # still protects against another process opening the same database.
-    async with _DATABASE_INITIALIZATION_LOCK:
+    # Keep one lock per event loop: pytest and embedded runtimes may create
+    # multiple loops, while SQLite retry handling protects other processes.
+    loop = asyncio.get_running_loop()
+    lock = _DATABASE_INITIALIZATION_LOCKS.get(loop)
+    if lock is None:
+        lock = asyncio.Lock()
+        _DATABASE_INITIALIZATION_LOCKS[loop] = lock
+    async with lock:
         await _initialize_database_locked()
 
 
