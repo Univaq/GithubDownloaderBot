@@ -20,7 +20,7 @@ from handlers.favorites import router as favorites_router
 from repositories.jobs import initialize_database
 from workers.download_worker import worker_loop
 from github_bot.infrastructure.database.sqlite_job_repository import SQLiteJobRepository
-from github_bot.workers.legacy_worker_gateway import SQLiteWorkerJobGateway
+from github_bot.workers.sqlite_worker_gateway import SQLiteWorkerJobGateway
 
 
 logging.basicConfig(
