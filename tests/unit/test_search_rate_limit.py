@@ -1,51 +1,44 @@
+import asyncio
+
 import pytest
 
-from handlers import search
+from config import settings
+from repositories.database import initialize_database
+from repositories.search_rate_limit import is_search_allowed
 
 
-@pytest.fixture(autouse=True)
-def reset_search_rate_limit_state():
-    search._user_searches.clear()
-    search._last_search_cleanup = 0.0
-    yield
-    search._user_searches.clear()
-    search._last_search_cleanup = 0.0
+@pytest.mark.asyncio
+async def test_rate_limit_persists_across_calls_and_blocks_sixth_request(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setattr(settings, "database_path", tmp_path / "rate-limit.db")
+    await initialize_database()
+
+    for _ in range(5):
+        assert await is_search_allowed(123)
+
+    assert not await is_search_allowed(123)
 
 
-def test_search_rate_limit_still_blocks_sixth_request(monkeypatch):
-    monkeypatch.setattr(search.time, "monotonic", lambda: 100.0)
+@pytest.mark.asyncio
+async def test_concurrent_requests_cannot_exceed_limit(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "database_path", tmp_path / "rate-limit.db")
+    await initialize_database()
 
-    for _ in range(search.SEARCH_LIMIT):
-        assert search.is_search_allowed(123)
+    results = await asyncio.gather(
+        *(is_search_allowed(456) for _ in range(12))
+    )
 
-    assert not search.is_search_allowed(123)
-
-
-def test_periodic_cleanup_removes_inactive_users(monkeypatch):
-    now = [100.0]
-    monkeypatch.setattr(search.time, "monotonic", lambda: now[0])
-
-    assert search.is_search_allowed(123)
-    assert 123 in search._user_searches
-
-    now[0] += search.SEARCH_WINDOW_SECONDS + 1
-    assert search.is_search_allowed(456)
-
-    assert 123 not in search._user_searches
-    assert list(search._user_searches) == [456]
+    assert sum(results) == 5
 
 
-def test_cleanup_preserves_users_with_recent_searches(monkeypatch):
-    now = [100.0]
-    monkeypatch.setattr(search.time, "monotonic", lambda: now[0])
+@pytest.mark.asyncio
+async def test_rate_limits_are_isolated_by_user(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "database_path", tmp_path / "rate-limit.db")
+    await initialize_database()
 
-    assert search.is_search_allowed(123)
-    now[0] += 30
-    assert search.is_search_allowed(456)
+    for _ in range(5):
+        assert await is_search_allowed(1)
 
-    now[0] += 31
-    assert search.is_search_allowed(789)
-
-    assert 123 not in search._user_searches
-    assert 456 in search._user_searches
-    assert 789 in search._user_searches
+    assert not await is_search_allowed(1)
+    assert await is_search_allowed(2)
