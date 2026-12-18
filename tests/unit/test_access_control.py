@@ -2,9 +2,11 @@ import pytest
 
 from middlewares.access_control import AccessControlMiddleware
 
-
 @pytest.mark.asyncio
-async def test_rate_limiter_allows_short_burst_then_blocks():
+async def test_rate_limiter_allows_short_burst_then_blocks(monkeypatch):
+    import middlewares.access_control as access_control
+
+    monkeypatch.setattr(access_control.time, "monotonic", lambda: 100.0)
     middleware = AccessControlMiddleware()
 
     results = [
@@ -18,7 +20,10 @@ async def test_rate_limiter_allows_short_burst_then_blocks():
 
 
 @pytest.mark.asyncio
-async def test_rate_limiter_sends_warning_only_once_during_cooldown():
+async def test_rate_limiter_sends_warning_only_once_during_cooldown(monkeypatch):
+    import middlewares.access_control as access_control
+
+    monkeypatch.setattr(access_control.time, "monotonic", lambda: 100.0)
     middleware = AccessControlMiddleware()
 
     for _ in range(int(middleware._BURST_CAPACITY)):
