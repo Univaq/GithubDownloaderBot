@@ -33,7 +33,6 @@ async def test_disk_reservations_prevent_concurrent_overcommit(tmp_path, monkeyp
         ),
     )
     monkeypatch.setattr(downloader, "_reserved_download_bytes", 0)
-    monkeypatch.setattr(downloader, "_disk_budget_condition", asyncio.Condition())
 
     await downloader.acquire_download_storage()
     assert downloader._reserved_download_bytes == 49 * 1024 * 1024
@@ -64,7 +63,6 @@ async def test_disk_reservation_released_capacity_can_be_reserved_again(
         lambda _path: usage(1_000_000_000, 800 * 1024 * 1024, 200 * 1024 * 1024),
     )
     monkeypatch.setattr(downloader, "_reserved_download_bytes", 0)
-    monkeypatch.setattr(downloader, "_disk_budget_condition", asyncio.Condition())
 
     await asyncio.gather(
         downloader.acquire_download_storage(),
@@ -89,7 +87,6 @@ async def test_disk_reservation_rejects_genuinely_insufficient_free_space(
         lambda _path: usage(1_000_000_000, 990 * 1024 * 1024, 10 * 1024 * 1024),
     )
     monkeypatch.setattr(downloader, "_reserved_download_bytes", 0)
-    monkeypatch.setattr(downloader, "_disk_budget_condition", asyncio.Condition())
 
     with pytest.raises(OSError, match="Insufficient disk space"):
         await downloader.acquire_download_storage()
