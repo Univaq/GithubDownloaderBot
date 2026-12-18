@@ -8,7 +8,7 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 SOURCE_DIR="$(cd -- "${SCRIPT_DIR}/.." && pwd -P)"
 INSTALL_DIR="$SOURCE_DIR"
 PYTHON_BIN=""
-VERSION="2.0.0"
+VERSION="2.1.0"
 
 # Terminal styling (automatically disabled when output is not interactive).
 if [[ -t 1 && -z "${NO_COLOR:-}" ]]; then
@@ -305,6 +305,469 @@ update_app() {
     systemctl --no-pager --full status "$SERVICE_NAME" || true
     return 1
   fi
+}
+
+
+LOCAL_API_CONTAINER="github-downloader-telegram-api"
+LOCAL_API_IMAGE="aiogram/telegram-bot-api:latest"
+LOCAL_API_URL="http://127.0.0.1:8081"
+LOCAL_API_ENV_DIR="/etc/github-downloader-bot"
+LOCAL_API_ENV_FILE="\${LOCAL_API_ENV_DIR}/telegram-api.env"
+
+local_api_enabled() {
+  grep -Eiq '^[[:space:]]*USE_LOCAL_BOT_API[[:space:]]*=[[:space:]]*(true|1|yes|on)[[:space:]]*
+  if service_installed; then
+    systemctl --no-pager --full status "$SERVICE_NAME" || true
+  else
+    warn "The service has not been installed yet."
+  fi
+}
+
+start_service() {
+  need_root || return 1
+  service_installed || { die "Install the bot first."; return 1; }
+  systemctl start "$SERVICE_NAME" && log "Start request sent."
+}
+
+stop_service() {
+  need_root || return 1
+  service_installed || { die "The service is not installed."; return 1; }
+  systemctl stop "$SERVICE_NAME" && log "Service stopped."
+}
+
+restart_service() {
+  need_root || return 1
+  service_installed || { die "The service is not installed."; return 1; }
+  systemctl restart "$SERVICE_NAME" && log "Service restart requested."
+}
+
+logs_menu() {
+  local choice lines
+  while true; do
+    clear 2>/dev/null || true
+    printf '\n%s  SERVICE LOGS%s\n' "$C_BOLD" "$C_RESET"
+    printf '%s\n' "  1) Show the last 100 lines" "  2) Show a custom number of lines" "  3) Follow live logs" "  0) Back"
+    printf '\n'
+    read -r -p "Select an option: " choice || return
+    case "$choice" in
+      1) journalctl -u "$SERVICE_NAME" -n 100 --no-pager || true; pause ;;
+      2)
+        read -r -p "Number of lines: " lines
+        if [[ "$lines" =~ ^[1-9][0-9]*$ ]]; then
+          journalctl -u "$SERVICE_NAME" -n "$lines" --no-pager || true
+        else
+          warn "Please enter a valid positive number."
+        fi
+        pause
+        ;;
+      3)
+        printf 'Press Ctrl+C to stop following the logs.\n'
+        journalctl -u "$SERVICE_NAME" -f || true
+        ;;
+      0) return ;;
+      *) warn "Invalid option."; pause ;;
+    esac
+  done
+}
+
+uninstall_app() {
+  local mode="$1" phrase
+  need_root || return 1
+  safe_install_path || return 1
+
+  if [[ "$mode" == "full" ]]; then
+    warn "This permanently deletes the source code, service, virtual environment, .env, database, downloads and the entire installation directory."
+    confirm "Are you sure you want to permanently remove everything?" || return 0
+    read -r -p "Type DELETE to confirm: " phrase
+    [[ "$phrase" == "DELETE" ]] || { die "Confirmation did not match. Nothing was deleted."; return 1; }
+  else
+    warn "The service and application code will be removed. The data, downloads and .env files will be kept."
+    confirm "Continue with the removal?" || return 0
+  fi
+
+  systemctl disable --now "$SERVICE_NAME" 2>/dev/null || true
+  rm -f "/etc/systemd/system/${SERVICE_NAME}.service"
+  systemctl daemon-reload
+  systemctl reset-failed "$SERVICE_NAME" 2>/dev/null || true
+  rm -rf -- "${INSTALL_DIR}/.venv"
+
+  if [[ "$mode" == "full" ]]; then
+    rm -rf -- "$INSTALL_DIR"
+  elif [[ -d "$INSTALL_DIR" ]]; then
+    find "$INSTALL_DIR" -mindepth 1 -maxdepth 1 \
+      ! -name data ! -name downloads ! -name .env -exec rm -rf -- {} +
+  fi
+
+  if id "$SERVICE_USER" >/dev/null 2>&1; then
+    userdel "$SERVICE_USER" 2>/dev/null || true
+  fi
+  log "Application removal completed."
+  info "Previous journal entries are retained; logs from other services are not affected."
+}
+
+uninstall_menu() {
+  local choice
+  clear 2>/dev/null || true
+  printf '\n%s  REMOVE BOT%s\n' "$C_BOLD" "$C_RESET"
+  printf '%s\n' "  1) Remove application and keep data, downloads and settings" "  2) Completely remove all project files and data" "  0) Back"
+  printf '\n'
+  read -r -p "Select an option: " choice || return
+  case "$choice" in
+    1) uninstall_app safe ;;
+    2) uninstall_app full ;;
+    0) return ;;
+    *) warn "Invalid option."; pause ;;
+  esac
+}
+
+draw_header() {
+  clear 2>/dev/null || true
+  printf '\n'
+  printf '%s  ╭──────────────────────────────────────────────────────╮%s\n' "$C_BLUE" "$C_RESET"
+  printf '%s  │%s  %sGITHUB DOWNLOADER BOT%s  %sManager v%s%s             %s│%s\n' "$C_BLUE" "$C_RESET" "$C_BOLD" "$C_RESET" "$C_DIM" "$VERSION" "$C_RESET" "$C_BLUE" "$C_RESET"
+  printf '%s  ╰──────────────────────────────────────────────────────╯%s\n' "$C_BLUE" "$C_RESET"
+  printf '  %sProject:%s %s\n' "$C_DIM" "$C_RESET" "$INSTALL_DIR"
+  if service_installed; then
+    if systemctl is-active --quiet "$SERVICE_NAME"; then
+      printf '  %s●%s Service: %sACTIVE%s\n' "$C_GREEN" "$C_RESET" "$C_GREEN" "$C_RESET"
+    else
+      printf '  %s●%s Service: %sINACTIVE%s\n' "$C_RED" "$C_RESET" "$C_RED" "$C_RESET"
+    fi
+  else
+    printf '  %s●%s Service: %sNOT INSTALLED%s\n' "$C_YELLOW" "$C_RESET" "$C_YELLOW" "$C_RESET"
+  fi
+  printf '\n'
+}
+
+main_menu() {
+  local choice
+  while true; do
+    draw_header
+    printf '  %sAPPLICATION%s\n' "$C_DIM" "$C_RESET"
+    printf '  %s 1 %s  Install bot\n' "$C_CYAN" "$C_RESET"
+    printf '  %s 2 %s  Update bot\n' "$C_CYAN" "$C_RESET"
+    printf '  %s 3 %s  Service status\n' "$C_CYAN" "$C_RESET"
+    printf '  %s 4 %s  Start service\n' "$C_CYAN" "$C_RESET"
+    printf '  %s 5 %s  Stop service\n' "$C_CYAN" "$C_RESET"
+    printf '  %s 6 %s  Restart service\n' "$C_CYAN" "$C_RESET"
+    printf '  %s 9 %s  Local Telegram Bot API\n' "$C_CYAN" "$C_RESET"
+    printf '\n  %sMAINTENANCE%s\n' "$C_DIM" "$C_RESET"
+    printf '  %s 7 %s  View and manage logs\n' "$C_CYAN" "$C_RESET"
+    printf '  %s 8 %s  Uninstall bot\n' "$C_CYAN" "$C_RESET"
+    printf '  %s 0 %s  Exit\n' "$C_CYAN" "$C_RESET"
+    printf '\n'
+    read -r -p "  Select an option: " choice || break
+    case "$choice" in
+      1) install_app; pause ;;
+      2) update_app; pause ;;
+      3) show_status; pause ;;
+      4) start_service; pause ;;
+      5) stop_service; pause ;;
+      6) restart_service; pause ;;
+      7) logs_menu ;;
+      9) local_api_menu ;;
+      8) uninstall_menu; pause ;;
+      0) printf '\nGoodbye.\n'; break ;;
+      *) warn "Invalid option. Please choose a number from the menu."; pause ;;
+    esac
+  done
+}
+
+main_menu
+ "\${INSTALL_DIR}/.env" 2>/dev/null
+}
+
+install_docker_engine() {
+  if ! command -v docker >/dev/null 2>&1; then
+    command -v apt-get >/dev/null 2>&1 || {
+      die "Docker auto-install currently supports Debian and Ubuntu only."
+      return 1
+    }
+    log "Installing Docker Engine from the operating system packages..."
+    apt-get update
+    DEBIAN_FRONTEND=noninteractive apt-get install -y docker.io
+  fi
+  systemctl enable --now docker
+  docker info >/dev/null 2>&1 || {
+    die "Docker Engine is installed but the daemon is not available."
+    return 1
+  }
+}
+
+read_bot_token() {
+  python3 - "\${INSTALL_DIR}/.env" <<'PY'
+import sys
+from pathlib import Path
+for raw in Path(sys.argv[1]).read_text().splitlines():
+    line = raw.strip()
+    if line.startswith("BOT_TOKEN="):
+        value = line.split("=", 1)[1].strip().strip('"').strip("'")
+        if value:
+            print(value)
+            raise SystemExit(0)
+raise SystemExit("BOT_TOKEN is missing from .env")
+PY
+}
+
+write_local_api_settings() {
+  python3 - "\${INSTALL_DIR}/.env" "$LOCAL_API_URL" <<'PY'
+import os
+import sys
+import tempfile
+from pathlib import Path
+
+path = Path(sys.argv[1])
+base_url = sys.argv[2]
+updates = {
+    "USE_LOCAL_BOT_API": "true",
+    "LOCAL_BOT_API_URL": base_url,
+}
+lines = path.read_text().splitlines()
+seen = set()
+result = []
+for line in lines:
+    key = line.split("=", 1)[0].strip() if "=" in line else ""
+    if key in updates:
+        result.append(f"{key}={updates[key]}")
+        seen.add(key)
+    else:
+        result.append(line)
+for key, value in updates.items():
+    if key not in seen:
+        result.append(f"{key}={value}")
+fd, temporary = tempfile.mkstemp(dir=path.parent, prefix=".env.")
+try:
+    with os.fdopen(fd, "w") as stream:
+        stream.write("\\n".join(result) + "\\n")
+        stream.flush()
+        os.fsync(stream.fileno())
+    os.chmod(temporary, 0o600)
+    os.replace(temporary, path)
+finally:
+    if os.path.exists(temporary):
+        os.unlink(temporary)
+PY
+  chown "\${SERVICE_USER}:\${SERVICE_GROUP}" "\${INSTALL_DIR}/.env"
+  chmod 600 "\${INSTALL_DIR}/.env"
+}
+
+check_local_api_and_logout_if_needed() {
+  local mode="$1"
+  python3 - "\${INSTALL_DIR}/.env" "$LOCAL_API_URL" "$mode" <<'PY'
+import json
+import sys
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+env_path = Path(sys.argv[1])
+base_url = sys.argv[2].rstrip("/")
+mode = sys.argv[3]
+token = ""
+for raw in env_path.read_text().splitlines():
+    line = raw.strip()
+    if line.startswith("BOT_TOKEN="):
+        token = line.split("=", 1)[1].strip().strip('"').strip("'")
+        break
+if not token:
+    raise SystemExit("BOT_TOKEN is missing from .env")
+
+def api_call(url, method):
+    request = urllib.request.Request(url, data=b"", method="POST")
+    with urllib.request.urlopen(request, timeout=15) as response:
+        payload = json.loads(response.read().decode("utf-8"))
+    if not payload.get("ok"):
+        raise RuntimeError(payload.get("description", "Telegram API request failed"))
+    return payload["result"]
+
+if mode == "cloud":
+    print("Logging the bot out from the official Telegram Bot API...")
+    api_call(f"https://api.telegram.org/bot{token}/logOut", "POST")
+    print("Cloud Bot API logout succeeded.")
+
+print("Checking the local Telegram Bot API endpoint...")
+last_error = None
+for attempt in range(1, 31):
+    try:
+        result = api_call(f"{base_url}/bot{token}/getMe", "POST")
+        print(f"Local Bot API is ready for @{result.get('username', 'unknown')}.")
+        break
+    except Exception as exc:
+        last_error = exc
+        time.sleep(2)
+else:
+    raise SystemExit(f"Local Bot API did not become ready: {type(last_error).__name__}: {last_error}")
+PY
+}
+
+start_local_api_container() {
+  install -d -m 750 "$INSTALL_DIR/data/telegram-bot-api"
+  chown 101:101 "$INSTALL_DIR/data/telegram-bot-api"
+  docker rm -f "$LOCAL_API_CONTAINER" >/dev/null 2>&1 || true
+  docker run -d \
+    --name "$LOCAL_API_CONTAINER" \
+    --restart unless-stopped \
+    --publish 127.0.0.1:8081:8081 \
+    --env-file "$LOCAL_API_ENV_FILE" \
+    --env TELEGRAM_LOCAL=1 \
+    --volume "$INSTALL_DIR/data/telegram-bot-api:/var/lib/telegram-bot-api" \
+    "$LOCAL_API_IMAGE"
+}
+
+local_api_setup() {
+  local api_id api_hash mode
+  need_root || return 1
+  safe_install_path || return 1
+  service_installed || {
+    die "Install the bot before configuring the local Telegram API."
+    return 1
+  }
+  [[ -f "\${INSTALL_DIR}/.env" ]] || {
+    die "The bot .env file was not found. Install and configure the bot first."
+    return 1
+  }
+  read_bot_token >/dev/null || {
+    die "BOT_TOKEN is missing. Configure the bot before enabling the local API."
+    return 1
+  }
+
+  printf '\\n%sLocal Telegram Bot API setup%s\\n' "$C_BOLD" "$C_RESET"
+  info "Create or view your Telegram API credentials at https://my.telegram.org/apps"
+  info "The API ID and API Hash are different from your bot token."
+  read -r -p "Telegram API ID: " api_id
+  [[ "$api_id" =~ ^[0-9]+$ ]] || {
+    die "The API ID must contain digits only."
+    return 1
+  }
+  read -r -s -p "Telegram API Hash: " api_hash
+  printf '\\n'
+  [[ "$api_hash" =~ ^[A-Fa-f0-9]{32}$ ]] || {
+    die "The API Hash must be exactly 32 hexadecimal characters."
+    return 1
+  }
+
+  install_docker_engine || return 1
+  log "Downloading the Telegram Bot API server image..."
+  docker pull "$LOCAL_API_IMAGE" || {
+    die "Could not download the Telegram Bot API image."
+    return 1
+  }
+
+  install -d -o root -g root -m 700 "$LOCAL_API_ENV_DIR"
+  umask 077
+  cat >"$LOCAL_API_ENV_FILE" <<ENV
+TELEGRAM_API_ID=$api_id
+TELEGRAM_API_HASH=$api_hash
+ENV
+  chmod 600 "$LOCAL_API_ENV_FILE"
+  chown root:root "$LOCAL_API_ENV_FILE"
+  unset api_hash
+
+  mode="cloud"
+  if local_api_enabled; then
+    mode="local"
+  fi
+
+  log "Preparing the local Telegram API container..."
+  if ! start_local_api_container; then
+    die "Could not start the local Telegram API container."
+    return 1
+  fi
+
+  log "Stopping the bot before switching its Telegram API endpoint..."
+  systemctl stop "$SERVICE_NAME"
+
+  if [[ "$mode" == "cloud" ]]; then
+    warn "Telegram requires the bot to be logged out from the official Bot API before switching to a local server."
+    if ! python3 - "\${INSTALL_DIR}/.env" "$LOCAL_API_URL" "$mode" <<'PY'
+import json, sys, time, urllib.request
+from pathlib import Path
+env = Path(sys.argv[1])
+base = sys.argv[2].rstrip("/")
+token = next((line.split("=",1)[1].strip().strip('"').strip("'") for line in env.read_text().splitlines() if line.strip().startswith("BOT_TOKEN=")), "")
+if not token:
+    raise SystemExit("BOT_TOKEN is missing.")
+def call(url):
+    request = urllib.request.Request(url, data=b"", method="POST")
+    with urllib.request.urlopen(request, timeout=15) as response:
+        payload = json.loads(response.read().decode())
+    if not payload.get("ok"):
+        raise RuntimeError(payload.get("description", "Telegram API request failed"))
+    return payload["result"]
+print("Logging out from the official Telegram Bot API...")
+call(f"https://api.telegram.org/bot{token}/logOut")
+print("Official Bot API logout succeeded.")
+PY
+    then
+      warn "Cloud logout failed. The bot remains stopped and its previous API configuration is unchanged."
+      return 1
+    fi
+    write_local_api_settings
+  else
+    write_local_api_settings
+  fi
+
+  if ! check_local_api_and_logout_if_needed "local"; then
+    warn "The local API is configured, but its connection test failed. The bot remains stopped; inspect the local API logs and retry."
+    return 1
+  fi
+
+  log "Starting the bot with the local Telegram API..."
+  systemctl restart "$SERVICE_NAME"
+  sleep 3
+  if systemctl is-active --quiet "$SERVICE_NAME"; then
+    log "Local Telegram Bot API is connected and the bot service is running."
+    info "Endpoint: $LOCAL_API_URL (bound to localhost only)"
+  else
+    warn "The local API is ready, but the bot service did not become active."
+    systemctl --no-pager --full status "$SERVICE_NAME" || true
+    return 1
+  fi
+}
+
+local_api_status() {
+  if ! command -v docker >/dev/null 2>&1; then
+    warn "Docker is not installed; the local Telegram API has not been set up."
+    return 0
+  fi
+  if docker container inspect "$LOCAL_API_CONTAINER" >/dev/null 2>&1; then
+    docker ps -a --filter "name=^/\${LOCAL_API_CONTAINER}$" --format "table {{.Names}}\\t{{.Status}}\\t{{.Ports}}"
+  else
+    warn "The local Telegram API container was not found."
+  fi
+  if local_api_enabled; then
+    info "Bot configuration: local Telegram API enabled."
+  else
+    info "Bot configuration: official Telegram cloud API."
+  fi
+}
+
+local_api_logs() {
+  command -v docker >/dev/null 2>&1 || { die "Docker is not installed."; return 1; }
+  docker logs --tail 100 "$LOCAL_API_CONTAINER" 2>&1 || true
+}
+
+local_api_menu() {
+  local choice
+  while true; do
+    clear 2>/dev/null || true
+    printf '\\n%s  LOCAL TELEGRAM BOT API%s\\n' "$C_BOLD" "$C_RESET"
+    printf '%s\\n' \
+      "  1) Install and connect local API (automatic setup)" \
+      "  2) Local API status" \
+      "  3) View local API logs" \
+      "  0) Back"
+    printf '\\n'
+    read -r -p "Select an option: " choice || return
+    case "$choice" in
+      1) local_api_setup; pause ;;
+      2) local_api_status; pause ;;
+      3) local_api_logs; pause ;;
+      0) return ;;
+      *) warn "Invalid option."; pause ;;
+    esac
+  done
 }
 
 show_status() {
