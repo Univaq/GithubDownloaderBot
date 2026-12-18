@@ -635,7 +635,7 @@ class GitHubService:
                         "README content exceeds the configured size limit."
                     )
                 normalized_content = content.translate(
-                    str.maketrans("", "", " \\t\\r\\n")
+                    str.maketrans("", "", " " + chr(9) + chr(13) + chr(10))
                 )
                 if len(normalized_content) > max_encoded_size:
                     raise GitHubError(
