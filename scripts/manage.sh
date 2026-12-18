@@ -905,6 +905,7 @@ main_menu() {
     printf '  %s 4 %s  Start service\n' "$C_CYAN" "$C_RESET"
     printf '  %s 5 %s  Stop service\n' "$C_CYAN" "$C_RESET"
     printf '  %s 6 %s  Restart service\n' "$C_CYAN" "$C_RESET"
+    printf '  %s 9 %s  Local Telegram Bot API\\n' "$C_CYAN" "$C_RESET"
     printf '\n  %sMAINTENANCE%s\n' "$C_DIM" "$C_RESET"
     printf '  %s 7 %s  View and manage logs\n' "$C_CYAN" "$C_RESET"
     printf '  %s 8 %s  Uninstall bot\n' "$C_CYAN" "$C_RESET"
@@ -918,6 +919,7 @@ main_menu() {
       4) start_service; pause ;;
       5) stop_service; pause ;;
       6) restart_service; pause ;;
+      9) local_api_menu ;;
       7) logs_menu ;;
       8) uninstall_menu; pause ;;
       0) printf '\nGoodbye.\n'; break ;;
