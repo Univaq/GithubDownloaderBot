@@ -84,7 +84,7 @@ class SQLiteJobRepository(JobRepository):
             cursor = await db.execute(
                 """
                 SELECT COUNT(*) FROM jobs
-                WHERE user_id = ? AND status IN ('queued', 'running')
+                WHERE user_id = ? AND status IN ('queued', 'running', 'delivering')
                 """,
                 (user_id,),
             )
