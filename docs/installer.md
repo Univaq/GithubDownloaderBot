@@ -1,57 +1,49 @@
-# Interactive installer and manager
+# One-command installer and management menu
 
-A single interactive menu is provided by `scripts/manage.sh`. It installs and manages the bot on Debian/Ubuntu Linux with systemd.
-
-## Requirements
-
-- Debian/Ubuntu with systemd and outbound HTTPS access.
-- Python 3.12 or newer.
-- A Telegram bot token.
-- Run the menu with `sudo` so it can install packages and create the system service.
-
-## Start the menu
-
-Clone the production branch into a stable location, then open the menu:
+The supported entry point is the root-level `install.sh`. On a fresh Debian or Ubuntu server, run:
 
 ```bash
-sudo apt-get update
-sudo apt-get install -y git
-sudo git clone --branch work/production-hardening https://github.com/Univaq/GithubDownloaderBot.git /opt/github-downloader-bot
-cd /opt/github-downloader-bot
-sudo bash scripts/manage.sh
+sudo bash -c "$(curl -fsSL https://raw.githubusercontent.com/Univaq/GithubDownloaderBot/main/install.sh)"
 ```
 
-The menu contains:
+The bootstrap installs the small set of download tools, retrieves the official `main` branch into `/opt/github-downloader-bot`, and opens the interactive management menu. Re-running the command reuses an existing Git checkout and does not delete application data.
 
-1. Easy installation.
-2. Service status.
-3. Start the bot.
-4. Stop the bot.
-5. Restart the bot.
-6. Log viewer (last 100 lines, custom line count, or live stream).
-7. Removal submenu (preserve data, or full destructive removal).
+## Supported systems
+
+- Debian and Ubuntu with systemd and APT.
+- Outbound HTTPS access to GitHub, Telegram, and package repositories.
+- A Telegram bot token for the initial application setup.
+- Root privileges (the command above requests them before execution).
+
+## Management menu
+
+The interactive menu is provided by `scripts/manage.sh` in the checked-out project and is opened automatically by `install.sh`. It includes:
+
+1. Install the bot.
+2. Update the bot from its currently checked-out branch.
+3. View service status.
+4. Start the service.
+5. Stop the service.
+6. Restart the service.
+7. View recent, custom-length, or live logs.
+8. Uninstall the bot, with a choice to preserve data or remove all project data.
+9. Install and manage the optional Telegram Local Bot API.
 0. Exit.
 
-During installation, the script installs OS prerequisites, checks Python, creates the dedicated unprivileged `githubbot` account, creates a virtual environment, installs the project, asks for the Telegram token without echoing it, writes a mode-600 `.env`, and installs/enables a systemd service. Existing `.env` files are preserved. The service runs as `githubbot`; application code and the virtual environment are root-owned, while `data/` and `downloads/` are writable by the service account.
+During application installation, the manager installs APT prerequisites, checks for Python 3.12 or newer, creates the dedicated unprivileged `githubbot` account, creates a virtual environment, installs the project, asks for the Telegram token without echoing it, writes a mode-600 `.env`, and installs/enables a systemd service. Existing `.env` files are preserved. The service runs as `githubbot`; application code and the virtual environment are root-owned, while `data/` and `downloads/` are writable by the service account.
 
-Keep the checkout at its installation path after setup because systemd stores absolute paths in its unit file. The installer requires the checkout to be directly under `/opt` (the documented path `/opt/github-downloader-bot` is recommended). This is required because the systemd unit enables `ProtectHome=true`, and the installer refuses paths under `/home` or paths supplied through an `INSTALL_DIR` environment override.
+## Current limitations
 
-## Logs
+- The application installer currently checks for Python 3.12 or newer; it does not yet provision a newer Python interpreter automatically when the distribution's packages are older.
+- The manager's Update action updates the currently checked-out branch. It does not silently switch branches.
+- Local Telegram Bot API setup is optional and installs Docker Engine through APT when required.
+- The management menu is currently maintained in `scripts/manage.sh`; `install.sh` is the one-command bootstrap and launcher.
 
-Logs are collected by systemd-journald. Use option 6 in the menu to inspect recent logs or follow them live. The installer does not create a second log file or perform a global journal cleanup. Journal retention is controlled by the host's journald configuration.
+## Removal and data safety
 
-## Removal
+The removal menu offers two distinct choices:
 
-Option 7 opens the removal submenu:
+- **Remove application, keep data:** removes the service, source code, and virtual environment while preserving `.env`, SQLite data, and downloads.
+- **Completely remove project data:** removes the service, code, virtual environment, `.env`, database, downloads, and installation directory. This destructive action requires an explicit confirmation phrase.
 
-- **Remove program, keep data:** removes the service, code, and virtual environment but preserves `.env`, SQLite data, and downloads.
-- **Remove everything:** deletes the service, code, virtual environment, `.env`, database, downloads, and installation directory. This option requires confirmation and the exact word `DELETE`.
-
-The command never runs `journalctl --vacuum-*` because that could delete logs belonging to other services. Existing system journal entries may remain until normal journal retention removes them. Back up `data/`, `downloads/`, and `.env` before full removal if you may need them later.
-
-## Scope
-
-- Debian/Ubuntu and systemd only.
-- It does not configure a firewall, domain, reverse proxy, or Telegram Local Bot API server.
-- It checks for Python 3.12+ but does not install a newer Python interpreter automatically.
-- Run one bot instance per bot token and one worker process per downloads directory.
+The installer does not globally clear systemd journal logs. Back up `data/`, `downloads/`, and `.env` before choosing complete removal if you may need them later.
