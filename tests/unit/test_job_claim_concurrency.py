@@ -3,7 +3,9 @@ import asyncio
 import aiosqlite
 import pytest
 
-from config import settings
+from types import SimpleNamespace
+
+import repositories.database_connection as database_connection
 from github_bot.infrastructure.database.sqlite_job_repository import SQLiteJobRepository
 from repositories.database import initialize_database
 
@@ -11,7 +13,11 @@ from repositories.database import initialize_database
 @pytest.mark.asyncio
 async def test_concurrent_workers_claim_each_job_at_most_once(tmp_path, monkeypatch):
     database_path = tmp_path / "claims.db"
-    monkeypatch.setattr(settings, "database_path", database_path)
+    monkeypatch.setattr(
+        database_connection,
+        "settings",
+        SimpleNamespace(database_path=database_path),
+    )
     await initialize_database()
 
     async with aiosqlite.connect(database_path) as db:
