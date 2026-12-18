@@ -321,7 +321,7 @@ async def enqueue_download(callback: CallbackQuery):
         )
         return
 
-    if job_id is None or job_id == -1:
+    if job_id is None or job_id in {-1, -2}:
         try:
             await queue_message.delete()
         except Exception:
