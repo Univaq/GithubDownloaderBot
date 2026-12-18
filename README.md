@@ -64,7 +64,7 @@ If you already created `.venv` with a different Python version, remove that envi
    python bot.py
    ```
 
-Do not run two polling instances with the same Telegram bot token at the same time.
+Do not run two polling instances with the same Telegram bot token at the same time. Set `MAX_CONCURRENT_JOBS` between 1 and 8; the default is 1. Download and upload streams use bounded 64 KiB chunks, while the worker limit bounds the number of simultaneous network transfers and progress tasks.
 
 ## Worker persistence
 
