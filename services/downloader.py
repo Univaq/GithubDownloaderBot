@@ -69,7 +69,7 @@ async def acquire_download_storage() -> None:
 
     condition = _disk_budget_condition_for_current_loop()
     async with condition:
-        while True
+        while True:
             usage = await asyncio.to_thread(
                 shutil.disk_usage,
                 settings.downloads_dir,
