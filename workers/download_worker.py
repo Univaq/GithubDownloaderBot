@@ -1,12 +1,11 @@
 
 import asyncio
 import logging
-import time
 import re
-from pathlib import PurePosixPath
+import time
 from collections.abc import Awaitable, Callable
 from typing import Protocol
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from urllib.parse import unquote, urlparse
 
 import aiofiles
@@ -30,16 +29,18 @@ UploadProgress = Callable[[int], Awaitable[None]]
 TELEGRAM_UPLOAD_TIMEOUT_SECONDS = 300
 
 
-def safe_download_filename(filename: str | None, fallback: str = "download") -> str:
+def safe_download_filename(
+    filename: str | None,
+    fallback: str = "download",
+) -> str:
     """Return a safe, bounded filename for Telegram document metadata."""
-    candidate = str(filename or fallback).replace("\\\\", "/")
+    candidate = str(filename or fallback).replace(chr(92), "/")
     candidate = PurePosixPath(candidate).name
-    candidate = re.sub(r"[\\x00-\\x1f\\x7f]", "", candidate)
+    candidate = re.sub(r"[\x00-\x1f\x7f]", "", candidate)
     candidate = candidate.strip(" .")
     if candidate in {"", ".", ".."}:
         candidate = fallback
     return candidate[:128]
-
 
 class WorkerJobGateway(Protocol):
     """Persistence operations required by worker orchestration."""
