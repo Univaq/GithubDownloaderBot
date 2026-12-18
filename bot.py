@@ -213,6 +213,9 @@ async def main() -> None:
             dp.start_polling(
                 bot,
                 drop_pending_updates=False,
+                # Process updates sequentially so a flood cannot create an
+                # unbounded number of per-update asyncio tasks.
+                handle_as_tasks=False,
             ),
             worker_task,
             stop_event,
