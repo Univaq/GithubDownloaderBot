@@ -6,7 +6,7 @@ SERVICE_USER="githubbot"
 SERVICE_GROUP="githubbot"
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 SOURCE_DIR="$(cd -- "${SCRIPT_DIR}/.." && pwd -P)"
-INSTALL_DIR="$(realpath -m -- "${INSTALL_DIR:-${SOURCE_DIR}}")"
+INSTALL_DIR="$SOURCE_DIR"
 LOG_TAG="[github-bot]"
 
 log()  { printf '\n%s %s\n' "$LOG_TAG" "$*"; }
@@ -25,13 +25,20 @@ confirm() {
   [[ "${answer,,}" == "y" || "${answer,,}" == "yes" ]]
 }
 safe_install_path() {
-  local path="$INSTALL_DIR"
-  case "$path" in
-    /|/opt|/var|/usr|/home|/etc|/root|/var/log|/usr/local)
-      die "مسیر نصب برای حذف امن نیست: $path"; return 1 ;;
-  esac
-  [[ -n "$path" && "$path" == /* ]] || { die "مسیر نصب معتبر نیست."; return 1; }
-  INSTALL_DIR="$path"
+  # systemd uses ProtectHome=true; installation must stay outside /home.
+  # INSTALL_DIR is derived only from this script, never from the environment.
+  if [[ "$INSTALL_DIR" != /opt/* || "$INSTALL_DIR" == /opt ]]; then
+    die "مسیر نصب باید داخل /opt باشد؛ مسیر فعلی: $INSTALL_DIR"
+    return 1
+  fi
+  if [[ "$INSTALL_DIR" != "$SOURCE_DIR" || "$INSTALL_DIR" == / ]]; then
+    die "مسیر نصب باید دقیقاً پوشه checkout همین اسکریپت باشد."
+    return 1
+  fi
+  if [[ -L "$INSTALL_DIR" ]]; then
+    die "پوشه نصب نباید symlink باشد."
+    return 1
+  fi
 }
 service_installed() {
   [[ -f "/etc/systemd/system/${SERVICE_NAME}.service" ]] || systemctl list-unit-files "${SERVICE_NAME}.service" --no-legend 2>/dev/null | grep -q "${SERVICE_NAME}.service"
