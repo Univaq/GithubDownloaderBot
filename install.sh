@@ -104,8 +104,6 @@ main() {
   launch_manager
 }
 
-}
-
 # Embedded management dashboard
 
 SERVICE_NAME="github-downloader-bot"
@@ -175,6 +173,45 @@ service_installed() {
       grep -q "${SERVICE_NAME}.service"
 }
 
+install_managed_python() {
+  local installer
+  if ! command -v uv >/dev/null 2>&1; then
+    command -v curl >/dev/null 2>&1 || {
+      die "curl is required to install the managed Python runtime."
+      return 1
+    }
+    log "Installing the Python runtime manager..."
+    installer="$(mktemp)"
+    if ! curl --fail --location --silent --show-error https://astral.sh/uv/install.sh -o "$installer"; then
+      rm -f "$installer"
+      die "Could not download the Python runtime manager."
+      return 1
+    fi
+    if ! env UV_INSTALL_DIR=/usr/local/bin sh "$installer"; then
+      rm -f "$installer"
+      die "Could not install the Python runtime manager."
+      return 1
+    fi
+    rm -f "$installer"
+  fi
+
+  if [[ -e "$UV_PYTHON_DIR" && ! -f "$UV_PYTHON_MARKER" ]]; then
+    die "$UV_PYTHON_DIR already exists and is not managed by this installer. Refusing to modify it."
+    return 1
+  fi
+  install -d -m 755 "$UV_PYTHON_DIR"
+  log "Downloading and installing Python 3.12 automatically..."
+  UV_PYTHON_INSTALL_DIR="$UV_PYTHON_DIR" uv python install 3.12
+  touch "$UV_PYTHON_MARKER"
+  chmod -R a+rX "$UV_PYTHON_DIR"
+  PYTHON_BIN="$(UV_PYTHON_INSTALL_DIR="$UV_PYTHON_DIR" uv python find 3.12)"
+  [[ -x "$PYTHON_BIN" ]] || {
+    die "The managed Python 3.12 interpreter could not be located."
+    return 1
+  }
+  ok "Managed Python 3.12 is ready."
+}
+
 select_python() {
   local candidate version
   for candidate in python3.12 python3; do
@@ -186,8 +223,7 @@ select_python() {
       return 0
     fi
   done
-  die "Python 3.12 or newer is required."
-  return 1
+  install_managed_python
 }
 
 install_packages() {
@@ -265,6 +301,11 @@ ENV
 
 prepare_python_environment() {
   select_python || return 1
+  if [[ -x "${INSTALL_DIR}/.venv/bin/python" ]] &&
+    ! "${INSTALL_DIR}/.venv/bin/python" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3,12) else 1)'; then
+    warn "The existing virtual environment uses an unsupported Python version. Recreating it."
+    rm -rf -- "${INSTALL_DIR}/.venv"
+  fi
   [[ -x "${INSTALL_DIR}/.venv/bin/python" ]] ||
     "$PYTHON_BIN" -m venv "${INSTALL_DIR}/.venv"
   "${INSTALL_DIR}/.venv/bin/python" -m pip install --upgrade pip
@@ -426,6 +467,8 @@ LOCAL_API_IMAGE="aiogram/telegram-bot-api:latest"
 LOCAL_API_URL="http://127.0.0.1:8081"
 LOCAL_API_ENV_DIR="/etc/github-downloader-bot"
 LOCAL_API_ENV_FILE="$LOCAL_API_ENV_DIR/telegram-api.env"
+UV_PYTHON_DIR="/opt/github-downloader-bot-python"
+UV_PYTHON_MARKER="$UV_PYTHON_DIR/.managed-by-github-downloader-bot"
 
 local_api_enabled() {
   grep -Eiq '^[[:space:]]*USE_LOCAL_BOT_API[[:space:]]*=[[:space:]]*(true|1|yes|on)[[:space:]]*$' "$INSTALL_DIR/.env" 2>/dev/null
@@ -794,6 +837,9 @@ uninstall_app() {
     fi
     rm -rf -- "$LOCAL_API_ENV_DIR"
     rm -rf -- "$INSTALL_DIR"
+    if [[ -f "$UV_PYTHON_MARKER" ]]; then
+      rm -rf -- "$UV_PYTHON_DIR"
+    fi
   elif [[ -d "$INSTALL_DIR" ]]; then
     find "$INSTALL_DIR" -mindepth 1 -maxdepth 1 \
       ! -name data ! -name downloads ! -name .env -exec rm -rf -- {} +
