@@ -7,21 +7,21 @@ SERVICE_USER="githubbot"
 SERVICE_GROUP="githubbot"
 REPO_URL="https://github.com/Univaq/GithubDownloaderBot.git"
 BRANCH="work/production-hardening"
-SCRIPT_DIR="$(cd -- "$(dirname -- "\${BASH_SOURCE[0]}")" && pwd -P)"
-SOURCE_DIR="$(cd -- "\${SCRIPT_DIR}/.." && pwd -P)"
-INSTALL_DIR="\${INSTALL_DIR:-\${SOURCE_DIR}}"
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+SOURCE_DIR="$(cd -- "${SCRIPT_DIR}/.." && pwd -P)"
+INSTALL_DIR="${INSTALL_DIR:-${SOURCE_DIR}}"
 LOG_TAG="[github-bot-installer]"
 
-log() { printf '%s %s\\n' "$LOG_TAG" "$*"; }
-warn() { printf '%s WARNING: %s\\n' "$LOG_TAG" "$*" >&2; }
-die() { printf '%s ERROR: %s\\n' "$LOG_TAG" "$*" >&2; exit 1; }
+log() { printf '%s %s\n' "$LOG_TAG" "$*"; }
+warn() { printf '%s WARNING: %s\n' "$LOG_TAG" "$*" >&2; }
+die() { printf '%s ERROR: %s\n' "$LOG_TAG" "$*" >&2; exit 1; }
 need_root() {
-  [[ "\${EUID}" -eq 0 ]] || die "این دستور باید با sudo اجرا شود؛ مثال: sudo bash scripts/manage.sh install"
+  [[ "${EUID}" -eq 0 ]] || die "این دستور باید با sudo اجرا شود؛ مثال: sudo bash scripts/manage.sh install"
 }
 confirm() {
   local prompt="$1" answer
   read -r -p "$prompt [y/N]: " answer
-  [[ "\${answer,,}" == "y" || "\${answer,,}" == "yes" ]]
+  [[ "${answer,,}" == "y" || "${answer,,}" == "yes" ]]
 }
 safe_install_path() {
   local path
@@ -32,7 +32,6 @@ safe_install_path() {
     die "مسیر نصب برای حذف امن نیست: $path"
   INSTALL_DIR="$path"
 }
-service_exists() { systemctl list-unit-files "\${SERVICE_NAME}.service" --no-legend 2>/dev/null | grep -q "^\\\${SERVICE_NAME}\\.service"; }
 
 install_packages() {
   command -v apt-get >/dev/null 2>&1 || die "این نصب‌کننده فعلاً برای توزیع‌های مبتنی بر Debian/Ubuntu طراحی شده است."
@@ -57,7 +56,7 @@ select_python() {
 }
 
 write_service() {
-  cat >"/etc/systemd/system/\${SERVICE_NAME}.service" <<UNIT
+  cat >"/etc/systemd/system/${SERVICE_NAME}.service" <<UNIT
 [Unit]
 Description=GitHub Downloader Telegram Bot
 Wants=network-online.target
@@ -65,11 +64,11 @@ After=network-online.target
 
 [Service]
 Type=simple
-User=\${SERVICE_USER}
-Group=\${SERVICE_GROUP}
-WorkingDirectory=\${INSTALL_DIR}
-EnvironmentFile=\${INSTALL_DIR}/.env
-ExecStart=\${INSTALL_DIR}/.venv/bin/python \${INSTALL_DIR}/bot.py
+User=${SERVICE_USER}
+Group=${SERVICE_GROUP}
+WorkingDirectory=${INSTALL_DIR}
+EnvironmentFile=${INSTALL_DIR}/.env
+ExecStart=${INSTALL_DIR}/.venv/bin/python ${INSTALL_DIR}/bot.py
 Restart=on-failure
 RestartSec=5
 TimeoutStopSec=310
@@ -78,30 +77,30 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=full
 ProtectHome=true
-ReadWritePaths=\${INSTALL_DIR}/data \${INSTALL_DIR}/downloads
+ReadWritePaths=${INSTALL_DIR}/data ${INSTALL_DIR}/downloads
 
 [Install]
 WantedBy=multi-user.target
 UNIT
-  chmod 644 "/etc/systemd/system/\${SERVICE_NAME}.service"
+  chmod 644 "/etc/systemd/system/${SERVICE_NAME}.service"
 }
 
 configure_env() {
   local token github_token
-  if [[ -f "\${INSTALL_DIR}/.env" ]]; then
+  if [[ -f "${INSTALL_DIR}/.env" ]]; then
     log "فایل تنظیمات موجود است؛ برای حفظ توکن‌ها بازنویسی نمی‌شود."
-    chmod 600 "\${INSTALL_DIR}/.env"
-    chown "\${SERVICE_USER}:\${SERVICE_GROUP}" "\${INSTALL_DIR}/.env"
+    chmod 600 "${INSTALL_DIR}/.env"
+    chown "${SERVICE_USER}:${SERVICE_GROUP}" "${INSTALL_DIR}/.env"
     return
   fi
-  printf '\\nتوکن ربات تلگرام را وارد کنید (ورودی مخفی است).\\n'
+  printf '\nتوکن ربات تلگرام را وارد کنید (ورودی مخفی است).\n'
   read -r -s -p "BOT_TOKEN: " token
-  printf '\\n'
+  printf '\n'
   [[ -n "$token" ]] || die "BOT_TOKEN نمی‌تواند خالی باشد."
   read -r -s -p "GitHub token (اختیاری؛ برای رد شدن Enter بزنید): " github_token
-  printf '\\n'
+  printf '\n'
   umask 077
-  cat >"\${INSTALL_DIR}/.env" <<ENV
+  cat >"${INSTALL_DIR}/.env" <<ENV
 BOT_TOKEN=$token
 GITHUB_TOKEN=$github_token
 USE_LOCAL_BOT_API=false
@@ -110,8 +109,8 @@ MAX_CONCURRENT_JOBS=1
 MAX_QUEUE_SIZE=100
 MAX_DOWNLOAD_MB=49
 ENV
-  chown "\${SERVICE_USER}:\${SERVICE_GROUP}" "\${INSTALL_DIR}/.env"
-  chmod 600 "\${INSTALL_DIR}/.env"
+  chown "${SERVICE_USER}:${SERVICE_GROUP}" "${INSTALL_DIR}/.env"
+  chmod 600 "${INSTALL_DIR}/.env"
   unset token github_token
 }
 
@@ -121,7 +120,7 @@ install_app() {
   install_packages
   select_python
 
-  [[ -f "\${SOURCE_DIR}/bot.py" && -f "\${SOURCE_DIR}/pyproject.toml" ]] ||
+  [[ -f "${SOURCE_DIR}/bot.py" && -f "${SOURCE_DIR}/pyproject.toml" ]] ||
     die "اسکریپت باید از داخل checkout مخزن اجرا شود؛ فایل‌های bot.py و pyproject.toml پیدا نشدند."
   [[ "$INSTALL_DIR" == "$SOURCE_DIR" ]] ||
     die "برای جلوگیری از کپی ناقص، فعلاً INSTALL_DIR باید همان مسیر checkout باشد: $SOURCE_DIR"
@@ -135,11 +134,11 @@ install_app() {
   configure_env
 
   log "ساخت محیط مجازی Python..."
-  if [[ ! -x "\${INSTALL_DIR}/.venv/bin/python" ]]; then
-    "$PYTHON_BIN" -m venv "\${INSTALL_DIR}/.venv"
+  if [[ ! -x "${INSTALL_DIR}/.venv/bin/python" ]]; then
+    "$PYTHON_BIN" -m venv "${INSTALL_DIR}/.venv"
   fi
-  "\${INSTALL_DIR}/.venv/bin/python" -m pip install --upgrade pip
-  "\${INSTALL_DIR}/.venv/bin/python" -m pip install -e "\${INSTALL_DIR}"
+  "${INSTALL_DIR}/.venv/bin/python" -m pip install --upgrade pip
+  "${INSTALL_DIR}/.venv/bin/python" -m pip install -e "${INSTALL_DIR}"
 
   chown -R root:"$SERVICE_GROUP" "$INSTALL_DIR"
   chmod 750 "$INSTALL_DIR"
@@ -164,9 +163,9 @@ show_status() {
   systemctl --no-pager --full status "$SERVICE_NAME" || true
 }
 show_logs() {
-  local lines="\${2:-100}"
+  local lines="${2:-100}"
   [[ "$lines" =~ ^[0-9]+$ ]] || die "تعداد خطوط باید عدد باشد."
-  if [[ "\${1:-}" == "--follow" || "\${1:-}" == "-f" ]]; then
+  if [[ "${1:-}" == "--follow" || "${1:-}" == "-f" ]]; then
     journalctl -u "$SERVICE_NAME" -f
   else
     journalctl -u "$SERVICE_NAME" -n "$lines" --no-pager
@@ -176,7 +175,7 @@ uninstall_app() {
   need_root
   safe_install_path
   local purge_data="false"
-  [[ "\${1:-}" == "--purge-data" ]] && purge_data="true"
+  [[ "${1:-}" == "--purge-data" ]] && purge_data="true"
   log "این عملیات سرویس، محیط مجازی و کد نصب‌شده را حذف می‌کند."
   if [[ "$purge_data" == "true" ]]; then
     warn "حذف دائمی دیتابیس، دانلودها و تنظیمات .env نیز انتخاب شده است."
@@ -189,18 +188,23 @@ uninstall_app() {
   fi
 
   systemctl disable --now "$SERVICE_NAME" 2>/dev/null || true
-  rm -f "/etc/systemd/system/\${SERVICE_NAME}.service"
+  rm -f "/etc/systemd/system/${SERVICE_NAME}.service"
   systemctl daemon-reload
   systemctl reset-failed "$SERVICE_NAME" 2>/dev/null || true
 
+  rm -rf -- "${INSTALL_DIR}/.venv"
   if [[ "$purge_data" == "true" ]]; then
-    rm -rf -- "\${INSTALL_DIR}/data" "\${INSTALL_DIR}/downloads" "\${INSTALL_DIR}/.env"
+    rm -rf -- "${INSTALL_DIR}/data" "${INSTALL_DIR}/downloads" "${INSTALL_DIR}/.env"
+    if [[ -d "$INSTALL_DIR" ]]; then
+      find "$INSTALL_DIR" -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +
+    fi
+    rmdir -- "$INSTALL_DIR" 2>/dev/null || true
+  else
+    if [[ -d "$INSTALL_DIR" ]]; then
+      find "$INSTALL_DIR" -mindepth 1 -maxdepth 1 \\
+        ! -name data ! -name downloads ! -name .env -exec rm -rf -- {} +
+    fi
   fi
-  rm -rf -- "\${INSTALL_DIR}/.venv"
-  if [[ -d "$INSTALL_DIR" ]]; then
-    find "$INSTALL_DIR" -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +
-  fi
-  rmdir -- "$INSTALL_DIR" 2>/dev/null || true
 
   if id "$SERVICE_USER" >/dev/null 2>&1; then
     userdel "$SERVICE_USER" 2>/dev/null || true
@@ -227,12 +231,12 @@ uninstall:
 uninstall --purge-data:
   پس از دو مرحله تأیید، داده‌ها و تنظیمات را نیز برای همیشه حذف می‌کند.
 
-مسیر نصب پیش‌فرض: \${SOURCE_DIR}
+مسیر نصب پیش‌فرض: ${SOURCE_DIR}
 برای تعیین مسیر متفاوت، متغیر INSTALL_DIR را تنظیم کنید؛
 در حال حاضر نصب باید از داخل همان مسیر checkout انجام شود.
 HELP
 }
-command="\${1:-help}"
+command="${1:-help}"
 case "$command" in
   install) install_app ;;
   status) show_status ;;
@@ -240,8 +244,14 @@ case "$command" in
     need_root
     systemctl "$command" "$SERVICE_NAME"
     ;;
-  logs) show_logs "\${2:-}" "\${3:-100}" ;;
-  uninstall) shift; uninstall_app "\${1:-}" ;;
+  logs)
+    if [[ "${2:-}" == "--follow" || "${2:-}" == "-f" ]]; then
+      show_logs --follow
+    else
+      show_logs "" "${2:-100}"
+    fi
+    ;;
+  uninstall) shift; uninstall_app "${1:-}" ;;
   help|-h|--help) usage ;;
   *) usage; die "دستور ناشناخته: $command" ;;
 esac
