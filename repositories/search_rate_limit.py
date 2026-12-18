@@ -1,8 +1,8 @@
-from repositories.database_connection import connect_database
-
 """SQLite-backed, atomic per-user search rate limiting."""
 
 import time
+
+from repositories.database_connection import connect_database
 
 
 
