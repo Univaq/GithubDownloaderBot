@@ -94,3 +94,31 @@ async def test_concurrent_initialization_creates_fresh_schema(
         "search_history",
         "search_rate_limits",
     }.issubset(tables)
+
+
+@pytest.mark.asyncio
+async def test_job_queue_index_matches_claim_order(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "database_path", tmp_path / "indexes.db")
+    await initialize_database()
+
+    async with aiosqlite.connect(settings.database_path) as db:
+        cursor = await db.execute(
+            """
+            EXPLAIN QUERY PLAN
+            SELECT *
+            FROM jobs
+            WHERE status = 'queued'
+            ORDER BY id
+            LIMIT 1
+            """
+        )
+        plan = " ".join(str(row) for row in await cursor.fetchall())
+
+        cursor = await db.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'index'"
+        )
+        indexes = {row[0] for row in await cursor.fetchall()}
+
+    assert "idx_jobs_status_id" in indexes
+    assert "idx_jobs_status_created" not in indexes
+    assert "idx_jobs_status_id" in plan
