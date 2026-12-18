@@ -129,14 +129,16 @@ main() {
 SERVICE_NAME="github-downloader-bot"
 SERVICE_USER="githubbot"
 SERVICE_GROUP="githubbot"
-SCRIPT_PATH="${BASH_SOURCE[0]:-}"
-if [[ -n "$SCRIPT_PATH" ]]; then
-  SCRIPT_DIR="$(cd -- "$(dirname -- "$SCRIPT_PATH")" && pwd -P)"
-else
-  # The downloaded bootstrap is evaluated by `bash -c`, where BASH_SOURCE is empty.
-  # The manager is re-executed from the real checkout before this path is used.
-  SCRIPT_DIR="$BOOTSTRAP_INSTALL_DIR"
-fi
+# Avoid BASH_SOURCE: an empty source array can fail under nounset with bash -c.
+case "${0##*/}" in
+  bash|sh)
+    # Remote bootstrap execution has no script filename; use the fixed checkout path.
+    SCRIPT_DIR="$BOOTSTRAP_INSTALL_DIR"
+    ;;
+  *)
+    SCRIPT_DIR="$(cd -- "$(dirname -- "$0")" && pwd -P)"
+    ;;
+esac
 SOURCE_DIR="$SCRIPT_DIR"
 INSTALL_DIR="$SOURCE_DIR"
 PYTHON_BIN=""
