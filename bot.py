@@ -1,6 +1,6 @@
-
 import asyncio
 import logging
+import time
 
 from aiogram import Bot, Dispatcher
 from aiogram.types import BotCommand
@@ -30,6 +30,9 @@ logging.basicConfig(
 
 logger = logging.getLogger(__name__)
 
+TEMP_FILE_RETENTION_SECONDS = 7 * 24 * 60 * 60
+TEMP_FILE_CLEANUP_INTERVAL_SECONDS = 6 * 60 * 60
+
 
 def create_bot() -> Bot:
     if not settings.bot_token:
@@ -52,22 +55,60 @@ def create_bot() -> Bot:
     return Bot(token=settings.bot_token)
 
 
-async def cleanup_temporary_files() -> None:
-    """Remove temporary download files left by a previous run."""
-    settings.downloads_dir.mkdir(
-        parents=True,
-        exist_ok=True,
+def _remove_temporary_files(older_than_seconds: float | None) -> int:
+    """Remove owned temporary files, optionally restricting cleanup by age."""
+    settings.downloads_dir.mkdir(parents=True, exist_ok=True)
+    cutoff = (
+        time.time() - older_than_seconds
+        if older_than_seconds is not None
+        else None
     )
+    removed = 0
 
     for path in settings.downloads_dir.glob("ghbot_*.tmp"):
         try:
-            if path.is_file() and not path.is_symlink():
-                path.unlink()
+            if path.is_symlink() or not path.is_file():
+                continue
+            if cutoff is not None and path.stat().st_mtime > cutoff:
+                continue
+            path.unlink()
+            removed += 1
         except OSError:
-            logger.exception(
-                "Failed to remove temporary file: %s",
-                path,
+            logger.exception("Failed to remove temporary file: %s", path)
+
+    return removed
+
+
+async def cleanup_temporary_files(
+    *,
+    older_than_seconds: float | None = None,
+) -> int:
+    """Clean bot-owned temporary downloads without blocking the event loop.
+
+    Startup cleanup passes no age limit because no worker is active yet.
+    Runtime cleanup uses a conservative age threshold to avoid touching files
+    that may still be in use by a long-running download or upload.
+    """
+    return await asyncio.to_thread(
+        _remove_temporary_files,
+        older_than_seconds,
+    )
+
+
+async def temporary_file_cleanup_loop(stop_event: asyncio.Event) -> None:
+    """Periodically remove orphaned temporary files during long bot runs."""
+    while not stop_event.is_set():
+        try:
+            await asyncio.wait_for(
+                stop_event.wait(),
+                timeout=TEMP_FILE_CLEANUP_INTERVAL_SECONDS,
             )
+        except asyncio.TimeoutError:
+            removed = await cleanup_temporary_files(
+                older_than_seconds=TEMP_FILE_RETENTION_SECONDS,
+            )
+            if removed:
+                logger.info("Removed %s stale temporary download file(s)", removed)
 
 
 async def main() -> None:
@@ -98,6 +139,10 @@ async def main() -> None:
         worker_loop(bot, stop_event, job_gateway=job_gateway),
         name="download-worker",
     )
+    cleanup_task = asyncio.create_task(
+        temporary_file_cleanup_loop(stop_event),
+        name="temporary-file-cleanup",
+    )
 
     try:
         await bot.set_my_commands([
@@ -123,7 +168,10 @@ async def main() -> None:
         try:
             await worker_task
         finally:
-            await bot.session.close()
+            try:
+                await cleanup_task
+            finally:
+                await bot.session.close()
 
 
 if __name__ == "__main__":
