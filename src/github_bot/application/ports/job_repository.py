@@ -3,6 +3,7 @@
 from typing import Protocol
 
 from github_bot.domain.entities.download_job import DownloadJob, JobStatus
+from github_bot.domain.entities.enqueue_result import EnqueueResult
 
 
 class JobRepository(Protocol):
@@ -17,7 +18,7 @@ class JobRepository(Protocol):
         *,
         max_queue_size: int,
         max_active_per_user: int,
-    ) -> int | None: ...
+    ) -> EnqueueResult: ...
 
     async def claim_next(self) -> DownloadJob | None: ...
 
