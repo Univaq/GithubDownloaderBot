@@ -25,6 +25,7 @@ from services.downloader import (
 logger = logging.getLogger(__name__)
 
 UploadProgress = Callable[[int], Awaitable[None]]
+TELEGRAM_UPLOAD_TIMEOUT_SECONDS = 300
 
 
 class WorkerJobGateway(Protocol):
@@ -316,6 +317,7 @@ async def process_download_job(bot: Bot, job: dict) -> None:
                 progress_callback=on_upload_progress,
             ),
             caption="Your GitHub file is ready to go!",
+            request_timeout=TELEGRAM_UPLOAD_TIMEOUT_SECONDS,
         )
 
         download_url = str(job.get("repo_url") or "")
