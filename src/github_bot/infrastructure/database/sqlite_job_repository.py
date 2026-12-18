@@ -120,21 +120,20 @@ class SQLiteJobRepository(JobRepository):
     async def claim_next(self) -> DownloadJob | None:
         async with self._connections.connect() as db:
             await db.execute("BEGIN IMMEDIATE")
-            # Do not let one user's backlog occupy every worker slot.
-            # A user may have at most one RUNNING/DELIVERING job at a time;
-            # other users' oldest queued jobs can therefore make progress.
+            # Prefer users with fewer active jobs so a large backlog from
+            # one user does not monopolize all worker slots. If only one user
+            # has queued work, its jobs can still use the available capacity.
             cursor = await db.execute(
                 """
                 SELECT queued.*
                 FROM jobs AS queued
                 WHERE queued.status = 'queued'
-                  AND NOT EXISTS (
-                      SELECT 1
-                      FROM jobs AS active
-                      WHERE active.user_id = queued.user_id
-                        AND active.status IN ('running', 'delivering')
-                  )
-                ORDER BY queued.id
+                ORDER BY (
+                    SELECT COUNT(*)
+                    FROM jobs AS active
+                    WHERE active.user_id = queued.user_id
+                      AND active.status IN ('running', 'delivering')
+                ), queued.id
                 LIMIT 1
                 """
             )
