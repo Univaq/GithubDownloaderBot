@@ -1,8 +1,7 @@
-import secrets
+from repositories.database_connection import connect_database
 
-import aiosqlite
 
-from config import settings
+
 
 
 SELECTION_TTL_HOURS = 24
@@ -15,7 +14,7 @@ async def create_selection(
     file_name: str,
     job_type: str,
 ) -> str:
-    async with aiosqlite.connect(settings.database_path) as db:
+    async with connect_database() as db:
         while True:
             selection_id = secrets.token_urlsafe(8)
 
@@ -54,7 +53,7 @@ async def create_selection(
 
 
 async def get_selection(selection_id: str) -> dict | None:
-    async with aiosqlite.connect(settings.database_path) as db:
+    async with connect_database() as db:
         db.row_factory = aiosqlite.Row
 
         cursor = await db.execute(
