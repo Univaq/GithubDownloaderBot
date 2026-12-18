@@ -17,7 +17,9 @@ async def enqueue_selection(
             """
             SELECT *
             FROM selections
-            WHERE id = ? AND user_id = ?
+            WHERE id = ?
+              AND user_id = ?
+              AND created_at > datetime('now', '-24 hours')
             """,
             (selection_id, user_id),
         )
