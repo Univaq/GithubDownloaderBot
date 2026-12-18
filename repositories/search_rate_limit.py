@@ -1,10 +1,10 @@
+from repositories.database_connection import connect_database
+
 """SQLite-backed, atomic per-user search rate limiting."""
 
 import time
 
-import aiosqlite
 
-from config import settings
 
 
 SEARCH_LIMIT = 5
@@ -19,7 +19,7 @@ async def is_search_allowed(user_id: int) -> bool:
     now = time.time()
     cutoff = now - SEARCH_WINDOW_SECONDS
 
-    async with aiosqlite.connect(settings.database_path, timeout=30) as db:
+    async with connect_database() as db:
         await db.execute("BEGIN IMMEDIATE")
         await db.execute(
             "DELETE FROM search_rate_limits WHERE created_at <= ?",
