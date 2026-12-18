@@ -59,11 +59,6 @@ class Settings:
     def load(cls) -> "Settings":
         bot_token = os.getenv("BOT_TOKEN", "").strip()
 
-        if not bot_token:
-            raise RuntimeError(
-                "BOT_TOKEN is not configured. Check your .env file."
-            )
-
         use_local_bot_api = env_bool(
             "USE_LOCAL_BOT_API",
             False,
