@@ -1,3 +1,4 @@
+import asyncio
 from types import SimpleNamespace
 
 import aiosqlite
@@ -97,7 +98,7 @@ async def test_concurrent_enqueues_never_exceed_global_queue_limit(tmp_path, mon
     await insert_selection(database, "second", 8)
 
     repository = SQLiteJobRepository(database)
-    results = await __import__("asyncio").gather(
+    results = await asyncio.gather(
         *(
             repository.enqueue_selection(
                 selection_id,
