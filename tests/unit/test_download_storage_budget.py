@@ -1,17 +1,27 @@
 import asyncio
 from collections import namedtuple
+from types import SimpleNamespace
 
 import pytest
 
-from config import settings
 import services.downloader as downloader
+
+
+def patch_download_settings(monkeypatch, path, max_download_bytes):
+    monkeypatch.setattr(
+        downloader,
+        "settings",
+        SimpleNamespace(
+            downloads_dir=path,
+            max_download_bytes=max_download_bytes,
+        ),
+    )
 
 
 @pytest.mark.asyncio
 async def test_disk_reservations_prevent_concurrent_overcommit(tmp_path, monkeypatch):
     usage = namedtuple("Usage", "total used free")
-    monkeypatch.setattr(settings, "downloads_dir", tmp_path)
-    monkeypatch.setattr(settings, "max_download_bytes", 49 * 1024 * 1024)
+    patch_download_settings(monkeypatch, tmp_path, 49 * 1024 * 1024)
     free_bytes = {"value": 130 * 1024 * 1024}
     monkeypatch.setattr(
         downloader.shutil,
@@ -24,20 +34,15 @@ async def test_disk_reservations_prevent_concurrent_overcommit(tmp_path, monkeyp
     )
     monkeypatch.setattr(downloader, "_reserved_download_bytes", 0)
     monkeypatch.setattr(downloader, "_disk_budget_condition", asyncio.Condition())
-    monkeypatch.setattr(downloader, "_disk_budget_condition", asyncio.Condition())
 
     await downloader.acquire_download_storage()
     assert downloader._reserved_download_bytes == 49 * 1024 * 1024
 
-    # Simulate the active download consuming disk below the safety margin.
     free_bytes["value"] = 100 * 1024 * 1024
-    waiting_reservation = asyncio.create_task(
-        downloader.acquire_download_storage()
-    )
+    waiting_reservation = asyncio.create_task(downloader.acquire_download_storage())
     await asyncio.sleep(0)
     assert not waiting_reservation.done()
 
-    # The first job deletes its temporary file before releasing its reservation.
     free_bytes["value"] = 130 * 1024 * 1024
     await downloader.release_download_storage()
     await waiting_reservation
@@ -52,8 +57,7 @@ async def test_disk_reservation_released_capacity_can_be_reserved_again(
     tmp_path, monkeypatch
 ):
     usage = namedtuple("Usage", "total used free")
-    monkeypatch.setattr(settings, "downloads_dir", tmp_path)
-    monkeypatch.setattr(settings, "max_download_bytes", 32 * 1024 * 1024)
+    patch_download_settings(monkeypatch, tmp_path, 32 * 1024 * 1024)
     monkeypatch.setattr(
         downloader.shutil,
         "disk_usage",
@@ -73,14 +77,12 @@ async def test_disk_reservation_released_capacity_can_be_reserved_again(
     assert downloader._reserved_download_bytes == 0
 
 
-
 @pytest.mark.asyncio
 async def test_disk_reservation_rejects_genuinely_insufficient_free_space(
     tmp_path, monkeypatch
 ):
     usage = namedtuple("Usage", "total used free")
-    monkeypatch.setattr(settings, "downloads_dir", tmp_path)
-    monkeypatch.setattr(settings, "max_download_bytes", 49 * 1024 * 1024)
+    patch_download_settings(monkeypatch, tmp_path, 49 * 1024 * 1024)
     monkeypatch.setattr(
         downloader.shutil,
         "disk_usage",
@@ -91,5 +93,4 @@ async def test_disk_reservation_rejects_genuinely_insufficient_free_space(
 
     with pytest.raises(OSError, match="Insufficient disk space"):
         await downloader.acquire_download_storage()
-
     assert downloader._reserved_download_bytes == 0
