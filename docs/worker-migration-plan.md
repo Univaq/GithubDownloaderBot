@@ -2,12 +2,11 @@
 
 ## Current ownership
 
-The production worker in `workers/download_worker.py` supports two persistence paths:
+The production composition root (`bot.py`) always injects `SQLiteWorkerJobGateway(SQLiteJobRepository(...))` into the download worker. There is no runtime feature flag and no production fallback to the legacy job-claim/status functions.
 
-- By default, it uses the legacy persistence facade. This remains the safe default.
-- When `USE_SQLITE_WORKER_GATEWAY=true`, it uses `LegacyWorkerJobGateway(SQLiteJobRepository(...))`.
-- `process_download_job()` continues to consume the legacy-compatible dictionary payload.
-- The SQLite repository claims jobs atomically and guards completion/failure transitions against stale status changes.
+- `SQLiteJobRepository` is the sole production owner for atomic claims and terminal state transitions.
+- `SQLiteWorkerJobGateway` adapts domain jobs to the dictionary payload consumed by `process_download_job()`.
+- The legacy persistence facade remains for compatibility with existing handlers, queue-size reads, and migration tests; its old claim/finish/fail functions are not used by the production worker.
 
 ## Non-negotiable cutover invariants
 
