@@ -1,8 +1,8 @@
 """Small SQLite connection factory used by infrastructure adapters."""
 
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
-from collections.abc import AsyncIterator
 
 import aiosqlite
 
