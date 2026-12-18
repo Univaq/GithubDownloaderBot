@@ -104,11 +104,18 @@ async def temporary_file_cleanup_loop(stop_event: asyncio.Event) -> None:
                 timeout=TEMP_FILE_CLEANUP_INTERVAL_SECONDS,
             )
         except asyncio.TimeoutError:
-            removed = await cleanup_temporary_files(
-                older_than_seconds=TEMP_FILE_RETENTION_SECONDS,
-            )
-            if removed:
-                logger.info("Removed %s stale temporary download file(s)", removed)
+            try:
+                removed = await cleanup_temporary_files(
+                    older_than_seconds=TEMP_FILE_RETENTION_SECONDS,
+                )
+                if removed:
+                    logger.info(
+                        "Removed %s stale temporary download file(s)",
+                        removed,
+                    )
+            except Exception:
+                # A cleanup failure must not terminate the bot or worker.
+                logger.exception("Periodic temporary-file cleanup failed")
 
 
 async def main() -> None:
