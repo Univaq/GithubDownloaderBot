@@ -19,11 +19,9 @@ The production composition root (`bot.py`) always injects `SQLiteWorkerJobGatewa
 
 ## Verification and rollout
 
-1. Keep `USE_SQLITE_WORKER_GATEWAY` unset or set to `false` while using the legacy path.
-2. Automated GitHub Actions triggers are currently disabled; the workflow can only be started manually with `workflow_dispatch`.
-3. Before enabling the new gateway in production, manually run the CI workflow and verify the full test suite.
-4. Then use a staging/manual smoke test to verify queue claiming, successful completion, processing failures, Telegram notifications, and restart recovery.
-5. Enable `USE_SQLITE_WORKER_GATEWAY=true` only after those checks pass, and monitor logs closely.
+1. Run the full test suite and lint/compile checks before deployment.
+2. Use a staging/manual smoke test to verify queue claiming, successful completion, processing failures, Telegram notifications, and restart behavior.
+3. Deploy one bot polling instance and monitor worker logs closely. No environment flag is needed to select the persistence backend.
 
 ## Rollback
 
