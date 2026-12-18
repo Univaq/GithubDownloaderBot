@@ -298,6 +298,46 @@ async def test_worker_loop_does_not_mark_injected_gateway_job_failed_when_comple
 
 
 @pytest.mark.asyncio
+async def test_worker_loop_observes_unexpected_task_base_exception(
+    monkeypatch, caplog
+):
+    stop_event = asyncio.Event()
+    bot = AsyncMock()
+    job = {"id": 23, "chat_id": 45, "repo_url": "https://github.com/example/repo.zip"}
+
+    class FatalJobError(BaseException):
+        pass
+
+    class Gateway:
+        def __init__(self):
+            self.claim_count = 0
+
+        async def claim_next_payload(self):
+            self.claim_count += 1
+            if self.claim_count == 1:
+                return job
+            stop_event.set()
+            return None
+
+        async def mark_completed(self, job_id):
+            raise AssertionError("unexpected task must not complete")
+
+        async def mark_failed(self, job_id, error):
+            raise AssertionError("unexpected task must not be handled as normal failure")
+
+    async def crash(_bot, _job):
+        raise FatalJobError("unexpected fatal task exit")
+
+    monkeypatch.setattr(worker, "_run_claimed_job", crash)
+
+    with caplog.at_level("ERROR", logger=worker.__name__):
+        await worker.worker_loop(bot, stop_event, job_gateway=Gateway())
+
+    assert "Download job task terminated unexpectedly" in caplog.text
+    assert "unexpected fatal task exit" in caplog.text
+
+
+@pytest.mark.asyncio
 async def test_worker_loop_waits_for_claimed_jobs_before_shutdown(monkeypatch):
     stop_event = asyncio.Event()
     bot = AsyncMock()
