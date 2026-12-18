@@ -104,6 +104,8 @@ main() {
   launch_manager
 }
 
+}
+
 # Embedded management dashboard
 
 SERVICE_NAME="github-downloader-bot"
