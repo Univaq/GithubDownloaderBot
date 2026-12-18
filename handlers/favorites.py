@@ -9,7 +9,7 @@ from aiogram.types import CallbackQuery, Message
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from keyboards.inline import ITEMS_PER_PAGE, repository_action_keyboard
-from repositories.jobs import (
+from repositories.favorites import (
     add_favorite,
     get_favorites,
     is_favorite,
