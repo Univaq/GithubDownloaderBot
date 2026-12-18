@@ -45,7 +45,7 @@ A Telegram bot for discovering public GitHub repositories and downloading their 
 
 ### Telegram experience
 - Interactive menus and callback-based navigation.
-- Main menu and bot commands: `/start`, `/repo`, and `/menu`.
+- Main menu and bot commands: `/start`, `/repo`, `/menu`, and `/help`.
 - Favorites support for keeping useful repositories accessible.
 - Download queue with per-user and global limits.
 - Progress and completion/error feedback through Telegram.
@@ -163,7 +163,7 @@ The application reads configuration from a `.env` file in the repository root or
 | `LOCAL_BOT_API_URL` | No | `http://127.0.0.1:8081` | Base URL of the Local Bot API server. |
 | `MAX_CONCURRENT_JOBS` | No | `1` | Concurrent download workers; accepted range is 1–8. |
 | `MAX_QUEUE_SIZE` | No | `100` | Maximum number of queued jobs globally. |
-| `MAX_DOWNLOAD_MB` | No | `49` | Maximum size reserved for an individual download, in MiB. |
+| `MAX_DOWNLOAD_MB` | No | `49` | Maximum size reserved for an individual download, in MiB. |\n| `ACCESS_MODE` | No | `public` | Set to `private` to allow only Telegram IDs listed in `ALLOWED_USER_IDS`. |\n| `ALLOWED_USER_IDS` | No | Empty | Comma-separated positive Telegram user IDs allowed when private mode is enabled. |
 
 Example:
 
@@ -183,7 +183,7 @@ Important configuration notes:
 - `GITHUB_TOKEN` is optional. Keep the token's permissions as limited as practical.
 - `MAX_CONCURRENT_JOBS` accepts values from 1 through 8. Increasing it also increases simultaneous network, memory, disk, and Telegram upload activity. Start with 1.
 - `MAX_QUEUE_SIZE` must be a positive integer.
-- `MAX_DOWNLOAD_MB` must be a positive integer and must respect the upload limit applicable to the Telegram API endpoint you use.
+- `MAX_DOWNLOAD_MB` must be a positive integer and must respect the upload limit applicable to the Telegram API endpoint you use.\n- In `private` mode, only numeric Telegram user IDs listed in `ALLOWED_USER_IDS` can use the bot. Include the administrator's own ID or you may lock yourself out. Unauthorized updates are silently ignored by the application.
 - The SQLite database is stored at `data/jobs.db`; temporary downloads are stored in `downloads/`.
 - Never commit `.env`, tokens, database files, or downloaded content. Restrict the permissions on `.env` (for example, `chmod 600 .env` on Linux).
 
@@ -286,7 +286,7 @@ python -m pytest -q
 
 The optional test dependencies include pytest, pytest-asyncio, and Ruff. GitHub Actions uses Python 3.12 and runs compilation, a bot import smoke test, the unit test suite, and a SQLite queue benchmark against the production repository using a 50,000-job backlog with concurrent claims.
 
-The workflow is configured to run on pushes to branches matching `work/**` and can also be started manually with `workflow_dispatch`. Check the Actions tab for the result of a specific commit; do not assume a check passed unless a run is shown as successful.
+The workflow runs on pushes to `main` and branches matching `work/**`, and can also be started manually with `workflow_dispatch`. Check the Actions tab for the result of a specific commit; do not assume a check passed unless a run is shown as successful.
 
 ## Production deployment and updates
 
