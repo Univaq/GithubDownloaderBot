@@ -103,7 +103,12 @@ async def acquire_download_storage() -> None:
                 if _reserved_download_bytes:
                     # Active downloads may temporarily consume their reserved
                     # capacity; wait for their files to be removed first.
-                    await condition.wait()
+                    # A reservation may be released by another event
+                    # loop, whose Condition cannot notify this waiter.
+                    try:
+                        await asyncio.wait_for(condition.wait(), timeout=1.0)
+                    except asyncio.TimeoutError:
+                        pass
                     continue
 
                 raise OSError(
