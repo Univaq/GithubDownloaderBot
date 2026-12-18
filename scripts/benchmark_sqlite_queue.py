@@ -38,15 +38,18 @@ def percentile(values: list[float], fraction: float) -> float:
     return ordered[index]
 
 
-def summarize(values: list[float]) -> dict[str, float]:
-    elapsed = sum(values) / 1000
+def summarize(values: list[float], wall_clock_seconds: float) -> dict[str, float]:
     return {
         "operations": len(values),
-        "elapsed_seconds": round(elapsed, 4),
-        "ops_per_second": round(len(values) / elapsed, 2) if elapsed else 0,
+        "wall_clock_seconds": round(wall_clock_seconds, 4),
+        "ops_per_second": round(len(values) / wall_clock_seconds, 2)
+        if wall_clock_seconds
+        else 0,
+        "sum_operation_latency_seconds": round(sum(values) / 1000, 4),
         "latency_ms": {
             "median": round(statistics.median(values), 3),
             "p95": round(percentile(values, 0.95), 3),
+            "p99": round(percentile(values, 0.99), 3),
             "max": round(max(values), 3),
         },
     }
@@ -120,6 +123,7 @@ def main() -> None:
         ]
 
         enqueue_latencies: list[float] = []
+        enqueue_started = time.perf_counter()
         for i in range(args.enqueues):
             started = time.perf_counter()
             db.execute("BEGIN IMMEDIATE")
@@ -150,12 +154,14 @@ def main() -> None:
             db.execute("DELETE FROM selections WHERE id = ?", (f"selection-{i}",))
             db.commit()
             enqueue_latencies.append((time.perf_counter() - started) * 1000)
+        enqueue_elapsed = time.perf_counter() - enqueue_started
 
         db.close()
 
         latencies_lock = threading.Lock()
         claim_latencies: list[float] = []
         claim_errors: list[str] = []
+        claimed_ids: list[int] = []
         next_claim = 0
         claim_counter_lock = threading.Lock()
 
@@ -187,6 +193,7 @@ def main() -> None:
                     latency = (time.perf_counter() - started) * 1000
                     with latencies_lock:
                         claim_latencies.append(latency)
+                        claimed_ids.append(int(row[0]))
                 except Exception as exc:
                     connection.rollback()
                     with latencies_lock:
@@ -216,14 +223,14 @@ def main() -> None:
         report = {
             "database": "SQLite WAL, synchronous=NORMAL",
             "seeded_jobs": args.jobs,
-            "enqueue": summarize(enqueue_latencies),
+            "enqueue": summarize(enqueue_latencies, enqueue_elapsed),
             "concurrent_claim": {
-                **summarize(claim_latencies),
+                **summarize(claim_latencies, claim_elapsed),
                 "workers": args.claim_workers,
-                "wall_clock_seconds": round(claim_elapsed, 4),
                 "errors": claim_errors,
             },
             "remaining_queued_jobs": remaining_queued,
+            "unique_claimed_job_ids": len(set(claimed_ids)),
             "query_plan": plan,
             "uses_queue_index": uses_queue_index,
             "uses_user_status_index": uses_user_status,
@@ -231,8 +238,12 @@ def main() -> None:
         print(json.dumps(report, indent=2))
         if not uses_queue_index or not uses_user_status:
             raise SystemExit("Expected queue and active-job indexes were not selected")
-        if claim_errors or len(claim_latencies) != args.claims:
-            raise SystemExit("Concurrent claim benchmark did not complete all claims")
+        if (
+            claim_errors
+            or len(claim_latencies) != args.claims
+            or len(set(claimed_ids)) != args.claims
+        ):
+            raise SystemExit("Concurrent claim benchmark did not complete unique claims")
 
 
 if __name__ == "__main__":
