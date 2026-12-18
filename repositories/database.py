@@ -8,6 +8,7 @@ from repositories.database_connection import connect_database
 JOB_RETENTION_DAYS = 30
 JOB_RECOVERY_SCHEMA_VERSION = 2
 SQLITE_INITIALIZATION_RETRY_SECONDS = 30.0
+_DATABASE_INITIALIZATION_LOCK = asyncio.Lock()
 
 
 async def _retry_locked_operation(operation):
@@ -101,6 +102,13 @@ ON favorites(user_id, created_at);
 
 async def initialize_database() -> None:
     """Create schema and apply migrations safely during concurrent process startup."""
+    # Serialize initializers in this process; SQLite retry handling below
+    # still protects against another process opening the same database.
+    async with _DATABASE_INITIALIZATION_LOCK:
+        await _initialize_database_locked()
+
+
+async def _initialize_database_locked() -> None:
     async with connect_database() as db:
         # SQLite may return SQLITE_BUSY immediately when multiple processes try
         # to switch a fresh database to WAL at the same time. Retry this startup
