@@ -44,14 +44,14 @@ async def help_handler(message: Message, state: FSMContext) -> None:
     """Explain the bot commands and supported repository search inputs."""
     await state.clear()
     await message.answer(
-        "<b>GitHub Downloader — Help</b>\\n\\n"
+        "<b>GitHub Downloader — Help</b>\n\n"
         "Send a public GitHub repository link or search by owner/repository, "
-        "project name, or keywords.\\n\\n"
-        "<b>Commands</b>\\n"
-        "/start — Open the bot\\n"
-        "/help — Show this help message\\n"
-        "/repo — Search GitHub repositories\\n"
-        "/menu — Open the main menu\\n\\n"
+        "project name, or keywords.\n\n"
+        "<b>Commands</b>\n"
+        "/start — Open the bot\n"
+        "/help — Show this help message\n"
+        "/repo — Search GitHub repositories\n"
+        "/menu — Open the main menu\n\n"
         "After selecting a repository, you can download its source code, "
         "browse releases, view its README, or save it to Favorites.",
         reply_markup=main_keyboard(),
