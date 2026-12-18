@@ -33,7 +33,6 @@ from services.github import (
     GitHubRateLimitError,
 )
 from repositories.favorites import is_favorite
-from repositories.job_queue import enqueue_selection
 from repositories.selections import create_selection
 
 logger = logging.getLogger(__name__)
