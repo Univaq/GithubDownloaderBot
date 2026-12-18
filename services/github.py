@@ -22,6 +22,7 @@ API_RETRY_AFTER_CAP_SECONDS = 10.0
 API_RETRY_BASE_SECONDS = 0.5
 MAX_README_BYTES = 1024 * 1024
 MAX_RELEASE_PAGES = 10
+MAX_SEARCH_PAGES = 10
 
 
 class GitHubError(Exception):
@@ -265,6 +266,9 @@ class GitHubService:
         # GitHub repository search allows up to 100 items per API page.
         per_page = min(max(per_page, 1), 100)
         max_results = min(max(max_results, 1), 1000)
+        # Bound worst-case API usage even when a caller requests tiny pages.
+        # GitHub search also exposes at most 1,000 results per query.
+        max_results = min(max_results, per_page * MAX_SEARCH_PAGES)
 
         repositories: list[dict] = []
         page = 1
