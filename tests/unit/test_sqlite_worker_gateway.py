@@ -1,6 +1,8 @@
+import aiosqlite
 import pytest
 
 from github_bot.domain.entities.download_job import JobStatus
+from github_bot.infrastructure.database.sqlite_job_repository import SQLiteJobRepository
 from github_bot.workers.sqlite_worker_gateway import SQLiteWorkerJobGateway
 
 
@@ -80,4 +82,42 @@ async def test_mark_completed_does_not_fall_back_to_running_state():
     assert not await gateway.mark_completed(10)
     assert repository.calls == [
         (10, JobStatus.COMPLETED, JobStatus.DELIVERING, None)
+    ]
+
+
+@pytest.mark.asyncio
+async def test_production_gateway_persists_running_and_delivering_failures(tmp_path):
+    database_path = tmp_path / "worker-gateway.db"
+    async with aiosqlite.connect(database_path) as db:
+        await db.execute(
+            """
+            CREATE TABLE jobs (
+                id INTEGER PRIMARY KEY,
+                status TEXT NOT NULL,
+                updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                error TEXT
+            )
+            """
+        )
+        await db.executemany(
+            "INSERT INTO jobs (id, status) VALUES (?, ?)",
+            [(31, "running"), (32, "delivering")],
+        )
+        await db.commit()
+
+    repository = SQLiteJobRepository(database_path)
+    gateway = SQLiteWorkerJobGateway(repository)
+
+    assert await gateway.mark_failed(31, "download failed")
+    assert await gateway.mark_failed(32, "delivery failed")
+
+    async with aiosqlite.connect(database_path) as db:
+        cursor = await db.execute(
+            "SELECT id, status, error FROM jobs ORDER BY id"
+        )
+        rows = await cursor.fetchall()
+
+    assert rows == [
+        (31, "failed", "download failed"),
+        (32, "failed", "delivery failed"),
     ]
