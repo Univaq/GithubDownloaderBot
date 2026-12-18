@@ -56,7 +56,6 @@ def _release_reserved_download_bytes(reservation: int) -> bool:
     global _reserved_download_bytes
     with _disk_budget_lock:
         if _reserved_download_bytes < reservation:
-            _reserved_download_bytes = 0
             return False
         _reserved_download_bytes -= reservation
         return True
