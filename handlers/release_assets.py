@@ -15,9 +15,9 @@ from handlers.releases import (
 )
 from keyboards.inline import releases_keyboard
 from repositories.favorites import is_favorite
-from repositories.job_queue import enqueue_selection
 from repositories.selections import create_selection
 from services.callback_cache import get_release, get_repository, store_release
+from github_bot.application.services.job_service import JobService
 from services.github import (
     GitHubError,
     GitHubNotFoundError,
@@ -286,7 +286,7 @@ async def download_another_release_file(callback: CallbackQuery):
 
 
 @router.callback_query(F.data.startswith("get:"))
-async def enqueue_download(callback: CallbackQuery):
+async def enqueue_download(callback: CallbackQuery, job_service: JobService):
     if not callback.data or callback.message is None:
         await callback.answer("That action didn’t work. Please try again.", show_alert=True)
         return
@@ -300,7 +300,7 @@ async def enqueue_download(callback: CallbackQuery):
     )
 
     try:
-        job_id = await enqueue_selection(
+        job_id = await job_service.enqueue_selection(
             selection_id=selection_id,
             user_id=callback.from_user.id,
             queue_message_id=queue_message.message_id,
