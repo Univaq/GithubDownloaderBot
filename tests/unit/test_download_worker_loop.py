@@ -348,3 +348,53 @@ async def test_worker_loop_waits_for_claimed_jobs_before_shutdown(monkeypatch):
 
     assert gateway.completed == [20]
     assert gateway.claim_count == 1
+
+
+
+@pytest.mark.asyncio
+async def test_worker_loop_cancels_stalled_jobs_after_shutdown_grace_and_marks_failed(
+    monkeypatch,
+):
+    stop_event = asyncio.Event()
+    bot = AsyncMock()
+    started = asyncio.Event()
+    job = {
+        "id": 21,
+        "chat_id": 43,
+        "repo_url": "https://github.com/example/repo/archive/main.zip",
+    }
+
+    class Gateway:
+        def __init__(self):
+            self.claim_count = 0
+            self.failed = []
+
+        async def claim_next_payload(self):
+            self.claim_count += 1
+            return job if self.claim_count == 1 else None
+
+        async def mark_completed(self, job_id):
+            raise AssertionError("cancelled job must not be completed")
+
+        async def mark_failed(self, job_id, error):
+            self.failed.append((job_id, error))
+            return True
+
+    async def stalled_process(_bot, _job):
+        started.set()
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(worker, "WORKER_SHUTDOWN_GRACE_SECONDS", 0.01)
+    monkeypatch.setattr(worker, "process_download_job", stalled_process)
+    gateway = Gateway()
+    task = asyncio.create_task(
+        worker.worker_loop(bot, stop_event, job_gateway=gateway)
+    )
+    await asyncio.wait_for(started.wait(), timeout=1)
+    stop_event.set()
+    await asyncio.wait_for(task, timeout=1)
+
+    assert gateway.failed == [
+        (21, "Download interrupted during worker shutdown.")
+    ]
+    assert gateway.claim_count == 1
