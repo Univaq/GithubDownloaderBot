@@ -14,7 +14,8 @@ from keyboards.inline import (
     repository_action_keyboard,
 )
 from keyboards.main import search_mode_keyboard
-from repositories.jobs import add_search_history, is_favorite
+from repositories.favorites import is_favorite
+from repositories.search_history import add_search_history
 from repositories.search_rate_limit import is_search_allowed
 from services.callback_cache import (
     get_search_results,
