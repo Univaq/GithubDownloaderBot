@@ -97,4 +97,4 @@ GitHub Actions runs automatically on pushes to branches matching `work/**`, and 
 
 ## Architecture
 
-The codebase is being migrated toward domain, application, infrastructure, and worker layers. See [ARCHITECTURE.md](ARCHITECTURE.md) for the current boundaries, [the migration plan](docs/worker-migration-plan.md) for rollout safeguards, and the [production deployment runbook](docs/deployment.md) for single-host Linux/systemd installation, verification, updates, and rollback.
+The codebase is being migrated toward domain, application, infrastructure, and worker layers. See [ARCHITECTURE.md](ARCHITECTURE.md) for the current boundaries, [the migration plan](docs/worker-migration-plan.md) for rollout safeguards, and the [production deployment runbook](docs/deployment.md) for single-host Linux/systemd installation, verification, updates, and rollback. For a guided Debian/Ubuntu installation, service controls, journal logs, and safe/full removal, see the [installer guide](docs/installer.md).
