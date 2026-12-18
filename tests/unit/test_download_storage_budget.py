@@ -12,10 +12,15 @@ async def test_disk_reservations_prevent_concurrent_overcommit(tmp_path, monkeyp
     usage = namedtuple("Usage", "total used free")
     monkeypatch.setattr(settings, "downloads_dir", tmp_path)
     monkeypatch.setattr(settings, "max_download_bytes", 49 * 1024 * 1024)
+    free_bytes = {"value": 130 * 1024 * 1024}
     monkeypatch.setattr(
         downloader.shutil,
         "disk_usage",
-        lambda _path: usage(1_000_000_000, 870 * 1024 * 1024, 130 * 1024 * 1024),
+        lambda _path: usage(
+            1_000_000_000,
+            1_000_000_000 - free_bytes["value"],
+            free_bytes["value"],
+        ),
     )
     monkeypatch.setattr(downloader, "_reserved_download_bytes", 0)
     monkeypatch.setattr(downloader, "_disk_budget_condition", asyncio.Condition())
@@ -24,12 +29,16 @@ async def test_disk_reservations_prevent_concurrent_overcommit(tmp_path, monkeyp
     await downloader.acquire_download_storage()
     assert downloader._reserved_download_bytes == 49 * 1024 * 1024
 
+    # Simulate the active download consuming disk below the safety margin.
+    free_bytes["value"] = 100 * 1024 * 1024
     waiting_reservation = asyncio.create_task(
         downloader.acquire_download_storage()
     )
     await asyncio.sleep(0)
     assert not waiting_reservation.done()
 
+    # The first job deletes its temporary file before releasing its reservation.
+    free_bytes["value"] = 130 * 1024 * 1024
     await downloader.release_download_storage()
     await waiting_reservation
     assert downloader._reserved_download_bytes == 49 * 1024 * 1024
