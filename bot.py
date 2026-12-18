@@ -112,7 +112,7 @@ async def main() -> None:
 
         await dp.start_polling(
             bot,
-            drop_pending_updates=True,
+            drop_pending_updates=False,
         )
 
     finally:
