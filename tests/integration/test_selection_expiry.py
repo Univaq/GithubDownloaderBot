@@ -1,7 +1,9 @@
+from types import SimpleNamespace
+
 import aiosqlite
 import pytest
 
-from config import settings
+import repositories.database_connection as database_connection
 from repositories.database import initialize_database
 from repositories.selections import create_selection, get_selection
 
@@ -11,7 +13,11 @@ async def test_expired_selection_is_rejected_and_pruned_on_startup(
     tmp_path, monkeypatch
 ):
     db_path = tmp_path / "selections.db"
-    monkeypatch.setattr(settings, "database_path", db_path)
+    monkeypatch.setattr(
+        database_connection,
+        "settings",
+        SimpleNamespace(database_path=db_path),
+    )
 
     expired_id = await create_selection(
         user_id=10,
@@ -45,9 +51,6 @@ async def test_expired_selection_is_rejected_and_pruned_on_startup(
     await initialize_database()
 
     async with aiosqlite.connect(db_path) as db:
-        cursor = await db.execute(
-            "SELECT id FROM selections ORDER BY id"
-        )
+        cursor = await db.execute("SELECT id FROM selections ORDER BY id")
         remaining_ids = {row[0] for row in await cursor.fetchall()}
-
     assert remaining_ids == {active_id}
