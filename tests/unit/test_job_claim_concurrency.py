@@ -6,6 +6,7 @@ import pytest
 from types import SimpleNamespace
 
 import repositories.database_connection as database_connection
+from github_bot.domain.entities.download_job import JobStatus
 from github_bot.infrastructure.database.sqlite_job_repository import SQLiteJobRepository
 from repositories.database import initialize_database
 
