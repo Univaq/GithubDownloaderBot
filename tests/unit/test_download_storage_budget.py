@@ -1,4 +1,5 @@
 import asyncio
+from concurrent.futures import ThreadPoolExecutor
 from collections import namedtuple
 from types import SimpleNamespace
 
@@ -90,4 +91,33 @@ async def test_disk_reservation_rejects_genuinely_insufficient_free_space(
 
     with pytest.raises(OSError, match="Insufficient disk space"):
         await downloader.acquire_download_storage()
+    assert downloader._reserved_download_bytes == 0
+
+
+
+def test_disk_reservation_accounting_is_atomic_across_threads(
+    tmp_path, monkeypatch
+):
+    patch_download_settings(monkeypatch, tmp_path, 49 * 1024 * 1024)
+    monkeypatch.setattr(downloader, "_reserved_download_bytes", 0)
+
+    reservation = 49 * 1024 * 1024
+    required = reservation + downloader.DISK_SAFETY_MARGIN_BYTES
+    free = required + 1
+
+    with ThreadPoolExecutor(max_workers=8) as executor:
+        results = list(
+            executor.map(
+                lambda _index: downloader._try_reserve_download_bytes(
+                    reservation,
+                    required,
+                    free,
+                ),
+                range(8),
+            )
+        )
+
+    assert sum(results) == 1
+    assert downloader._reserved_download_bytes == reservation
+    assert downloader._release_reserved_download_bytes(reservation)
     assert downloader._reserved_download_bytes == 0
