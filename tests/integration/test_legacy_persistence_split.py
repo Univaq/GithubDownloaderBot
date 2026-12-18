@@ -5,9 +5,9 @@ os.environ.setdefault("BOT_TOKEN", "123456:TEST_TOKEN")
 
 import pytest
 
-import repositories.database as database
-import repositories.favorites as favorites
+import repositories.database_connection as database_connection
 import repositories.job_queue as job_queue
+import repositories.favorites as favorites
 import repositories.search_history as search_history
 import repositories.selections as selections
 import repositories.jobs as legacy_jobs
@@ -15,19 +15,18 @@ import repositories.jobs as legacy_jobs
 
 @pytest.fixture
 def isolated_database(tmp_path, monkeypatch):
-    settings = SimpleNamespace(
-        database_path=tmp_path / "jobs.db",
-        max_queue_size=100,
+    database_path = tmp_path / "jobs.db"
+    monkeypatch.setattr(
+        database_connection,
+        "settings",
+        SimpleNamespace(database_path=database_path),
     )
-    for module in (
-        database,
-        favorites,
+    monkeypatch.setattr(
         job_queue,
-        search_history,
-        selections,
-    ):
-        monkeypatch.setattr(module, "settings", settings)
-    return settings.database_path
+        "settings",
+        SimpleNamespace(database_path=database_path, max_queue_size=100),
+    )
+    return database_path
 
 
 @pytest.mark.asyncio
@@ -71,7 +70,6 @@ async def test_legacy_facade_and_split_repositories_share_existing_schema(
     assert len(history) == 1
     assert history[0]["query"] == "async python"
 
-    # Existing callers can continue importing all public APIs from jobs.py.
     assert legacy_jobs.create_selection is selections.create_selection
     assert legacy_jobs.add_favorite is favorites.add_favorite
     assert legacy_jobs.add_search_history is search_history.add_search_history
