@@ -98,3 +98,36 @@ async def test_claim_skips_users_with_an_active_job_to_preserve_fairness(
     assert third is not None
     assert third.user_id == 1
     assert third.id != first.id
+
+
+@pytest.mark.asyncio
+async def test_fair_claim_query_uses_queue_and_user_status_indexes(
+    tmp_path, monkeypatch
+):
+    database_path = tmp_path / "fair-query-plan.db"
+    monkeypatch.setattr(
+        database_connection,
+        "settings",
+        SimpleNamespace(database_path=database_path),
+    )
+    await initialize_database()
+
+    query = """
+        SELECT queued.*
+        FROM jobs AS queued
+        WHERE queued.status = 'queued'
+        ORDER BY (
+            SELECT COUNT(*)
+            FROM jobs AS active
+            WHERE active.user_id = queued.user_id
+              AND active.status IN ('running', 'delivering')
+        ), queued.id
+        LIMIT 1
+    """
+
+    async with aiosqlite.connect(database_path) as db:
+        cursor = await db.execute("EXPLAIN QUERY PLAN " + query)
+        plan = " ".join(str(row[3]) for row in await cursor.fetchall())
+
+    assert "idx_jobs_status_id" in plan
+    assert "idx_jobs_user_status" in plan
