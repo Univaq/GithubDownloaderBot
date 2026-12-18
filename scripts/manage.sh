@@ -677,11 +677,11 @@ uninstall_app() {
   systemctl daemon-reload
   systemctl reset-failed "$SERVICE_NAME" 2>/dev/null || true
   rm -rf -- "${INSTALL_DIR}/.venv"
-  if command -v docker >/dev/null 2>&1; then
-    docker rm -f "$LOCAL_API_CONTAINER" >/dev/null 2>&1 || true
-  fi
 
   if [[ "$mode" == "full" ]]; then
+    if command -v docker >/dev/null 2>&1; then
+      docker rm -f "$LOCAL_API_CONTAINER" >/dev/null 2>&1 || true
+    fi
     rm -rf -- "$LOCAL_API_ENV_DIR"
     rm -rf -- "$INSTALL_DIR"
   elif [[ -d "$INSTALL_DIR" ]]; then
