@@ -9,6 +9,7 @@ from pathlib import Path
 
 from github_bot.application.ports.job_repository import JobRepository
 from github_bot.domain.entities.download_job import DownloadJob, JobStatus
+from github_bot.domain.entities.enqueue_result import EnqueueRejection, EnqueueResult
 from github_bot.infrastructure.database.connection import SQLiteConnectionFactory
 
 
@@ -54,12 +55,8 @@ class SQLiteJobRepository(JobRepository):
         *,
         max_queue_size: int,
         max_active_per_user: int,
-    ) -> int | None:
-        """Atomically validate and consume a selection into the download queue.
-
-        Return None for an invalid/expired selection, -1 for a full global
-        queue, -2 for the per-user active-job limit, or the new job ID.
-        """
+    ) -> EnqueueResult:
+        """Atomically validate and consume a selection into the download queue."""
         async with self._connections.connect() as db:
             await db.execute("BEGIN IMMEDIATE")
             cursor = await db.execute(
@@ -75,14 +72,14 @@ class SQLiteJobRepository(JobRepository):
             selection = await cursor.fetchone()
             if selection is None:
                 await db.rollback()
-                return None
+                return EnqueueResult.rejected(EnqueueRejection.INVALID_SELECTION)
 
             cursor = await db.execute(
                 "SELECT COUNT(*) FROM jobs WHERE status = 'queued'"
             )
             if int((await cursor.fetchone())[0]) >= max_queue_size:
                 await db.rollback()
-                return -1
+                return EnqueueResult.rejected(EnqueueRejection.GLOBAL_QUEUE_FULL)
 
             cursor = await db.execute(
                 """
@@ -93,7 +90,7 @@ class SQLiteJobRepository(JobRepository):
             )
             if int((await cursor.fetchone())[0]) >= max_active_per_user:
                 await db.rollback()
-                return -2
+                return EnqueueResult.rejected(EnqueueRejection.USER_LIMIT_REACHED)
 
             cursor = await db.execute(
                 """
@@ -116,7 +113,9 @@ class SQLiteJobRepository(JobRepository):
             job_id = cursor.lastrowid
             await db.execute("DELETE FROM selections WHERE id = ?", (selection_id,))
             await db.commit()
-            return int(job_id) if job_id is not None else None
+            if job_id is None:
+                raise RuntimeError("SQLite did not return an inserted job ID")
+            return EnqueueResult.queued(int(job_id))
 
     async def claim_next(self) -> DownloadJob | None:
         async with self._connections.connect() as db:
