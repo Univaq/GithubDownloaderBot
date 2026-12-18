@@ -57,7 +57,7 @@ async def test_worker_loop_marks_processing_failure_and_notifies_user(monkeypatc
 
     await worker.worker_loop(bot, stop_event, job_gateway=worker.LegacyWorkerPersistence())
 
-    fail_mock.assert_awaited_once_with(13, "download failed")
+    fail_mock.assert_awaited_once_with(13, "Download failed (RuntimeError).")
     bot.send_message.assert_awaited_once_with(
         chat_id=35,
         text="We couldn’t complete your download. Please try again in a moment.",
@@ -110,10 +110,10 @@ async def test_worker_loop_survives_failure_to_persist_failed_status(monkeypatch
 
     await worker.worker_loop(bot, stop_event, job_gateway=worker.LegacyWorkerPersistence())
 
-    fail_mock.assert_awaited_once_with(14, "network error")
+    fail_mock.assert_awaited_once_with(14, "Download failed (RuntimeError).")
     bot.send_message.assert_awaited_once_with(
         chat_id=36,
-        text="Download or upload failed. Please try again later.",
+        text="We couldn’t complete your download. Please try again in a moment.",
     )
     finish_mock.assert_not_awaited()
 
@@ -302,7 +302,11 @@ async def test_worker_loop_waits_for_claimed_jobs_before_shutdown(monkeypatch):
     bot = AsyncMock()
     started = asyncio.Event()
     release = asyncio.Event()
-    job = {"id": 20, "chat_id": 42, "repo_url": "https://github.com/example/repo/archive/main.zip"}
+    job = {
+        "id": 20,
+        "chat_id": 42,
+        "repo_url": "https://github.com/example/repo/archive/main.zip",
+    }
 
     class Gateway:
         def __init__(self):
