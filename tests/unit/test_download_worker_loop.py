@@ -325,7 +325,7 @@ async def test_worker_loop_observes_unexpected_task_base_exception(
         async def mark_failed(self, job_id, error):
             raise AssertionError("unexpected task must not be handled as normal failure")
 
-    async def crash(_bot, _job):
+    async def crash(_bot, _gateway, _job):
         raise FatalJobError("unexpected fatal task exit")
 
     monkeypatch.setattr(worker, "_run_claimed_job", crash)
