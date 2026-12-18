@@ -125,3 +125,58 @@ async def test_readme_base64_rejects_oversized_content_before_decode(monkeypatch
 
     with pytest.raises(GitHubError, match="size limit"):
         await service.get_readme_content("o", "r", "README.md")
+
+
+@pytest.mark.asyncio
+async def test_readme_listing_skips_entries_with_invalid_field_types(monkeypatch):
+    service = object.__new__(GitHubService)
+
+    async def fake_get(path):
+        return [
+            {"type": "file", "name": None, "path": "README.md"},
+            {"type": "file", "name": ["README.md"], "path": "README.md"},
+            {"type": "file", "name": "README.md", "path": None},
+            {
+                "type": "file",
+                "name": "README.txt",
+                "path": "README.txt",
+                "download_url": 123,
+            },
+            {
+                "type": "file",
+                "name": "README.md",
+                "path": "README.md",
+                "download_url": "https://raw.githubusercontent.com/o/r/main/README.md",
+            },
+        ]
+
+    monkeypatch.setattr(service, "_get", fake_get)
+
+    files = await service.get_readme_files("o", "r")
+
+    assert [item["name"] for item in files] == ["README.md"]
+
+
+@pytest.mark.asyncio
+async def test_readme_base64_rejects_non_string_content(monkeypatch):
+    service = object.__new__(GitHubService)
+
+    async def fake_get(path):
+        return {"content": {"unexpected": "object"}, "encoding": "base64"}
+
+    monkeypatch.setattr(service, "_get", fake_get)
+
+    with pytest.raises(GitHubError, match="Invalid README content"):
+        await service.get_readme_content("o", "r", "README.md")
+
+
+@pytest.mark.asyncio
+async def test_readme_base64_accepts_empty_content(monkeypatch):
+    service = object.__new__(GitHubService)
+
+    async def fake_get(path):
+        return {"content": "", "encoding": "base64"}
+
+    monkeypatch.setattr(service, "_get", fake_get)
+
+    assert await service.get_readme_content("o", "r", "README.md") == ""
