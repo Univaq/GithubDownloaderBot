@@ -1,9 +1,23 @@
-from repositories.database_connection import connect_database
+"""Deprecated compatibility wrappers around the canonical SQLite job repository.
+
+Production code must use JobService and SQLiteJobRepository directly. These
+functions remain only for older integrations and migration tests.
+"""
+
 from config import settings
-import aiosqlite
+
+from github_bot.domain.entities.download_job import JobStatus
+from github_bot.domain.entities.enqueue_result import EnqueueRejection
+from github_bot.infrastructure.database.sqlite_job_repository import SQLiteJobRepository
+from github_bot.infrastructure.legacy_worker_payload import to_legacy_worker_payload
 
 
 MAX_QUEUED_JOBS_PER_USER = 5
+
+
+def _repository() -> SQLiteJobRepository:
+    """Create the compatibility repository using the configured database path."""
+    return SQLiteJobRepository(settings.database_path)
 
 
 async def enqueue_selection(
@@ -12,170 +26,49 @@ async def enqueue_selection(
     queue_message_id: int | None = None,
     queue_chat_id: int | None = None,
 ) -> int | None:
-    async with connect_database() as db:
-        db.row_factory = aiosqlite.Row
-        await db.execute("BEGIN IMMEDIATE")
-
-        cursor = await db.execute(
-            """
-            SELECT *
-            FROM selections
-            WHERE id = ?
-              AND user_id = ?
-              AND created_at > datetime('now', '-24 hours')
-            """,
-            (selection_id, user_id),
-        )
-        selection = await cursor.fetchone()
-
-        if selection is None:
-            await db.rollback()
-            return None
-
-        cursor = await db.execute(
-            """
-            SELECT COUNT(*)
-            FROM jobs
-            WHERE status = 'queued'
-            """
-        )
-        queued_count = (await cursor.fetchone())[0]
-
-        if queued_count >= settings.max_queue_size:
-            await db.rollback()
-            return -1
-
-        cursor = await db.execute(
-            """
-            SELECT COUNT(*)
-            FROM jobs
-            WHERE user_id = ? AND status IN ('queued', 'running')
-            """,
-            (user_id,),
-        )
-        user_active_count = (await cursor.fetchone())[0]
-
-        if user_active_count >= MAX_QUEUED_JOBS_PER_USER:
-            await db.rollback()
-            return -2
-
-        cursor = await db.execute(
-            """
-            INSERT INTO jobs (
-                user_id,
-                chat_id,
-                repo_url,
-                job_type,
-                file_name,
-                queue_message_id,
-                queue_chat_id
-            )
-            VALUES (?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                selection["user_id"],
-                selection["chat_id"],
-                selection["download_url"],
-                selection["job_type"],
-                selection["file_name"],
-                queue_message_id,
-                queue_chat_id,
-            ),
-        )
-
-        job_id = cursor.lastrowid
-
-        await db.execute(
-            "DELETE FROM selections WHERE id = ?",
-            (selection_id,),
-        )
-
-        await db.commit()
-        return job_id
+    """Deprecated enqueue API; delegates all writes and limits to one repository."""
+    result = await _repository().enqueue_selection(
+        selection_id,
+        user_id,
+        queue_message_id,
+        queue_chat_id,
+        max_queue_size=settings.max_queue_size,
+        max_active_per_user=MAX_QUEUED_JOBS_PER_USER,
+    )
+    if result.accepted:
+        return result.job_id
+    if result.rejection is EnqueueRejection.GLOBAL_QUEUE_FULL:
+        return -1
+    if result.rejection is EnqueueRejection.USER_LIMIT_REACHED:
+        return -2
+    return None
 
 
 async def claim_next_job() -> dict | None:
-    async with connect_database() as db:
-        db.row_factory = aiosqlite.Row
-        await db.execute("BEGIN IMMEDIATE")
-
-        cursor = await db.execute(
-            """
-            SELECT *
-            FROM jobs
-            WHERE status = 'queued'
-            ORDER BY id
-            LIMIT 1
-            """
-        )
-        row = await cursor.fetchone()
-
-        if row is None:
-            await db.commit()
-            return None
-
-        cursor = await db.execute(
-            """
-            UPDATE jobs
-            SET status = 'running',
-                updated_at = CURRENT_TIMESTAMP,
-                error = NULL
-            WHERE id = ? AND status = 'queued'
-            """,
-            (row["id"],),
-        )
-
-        if cursor.rowcount != 1:
-            await db.rollback()
-            return None
-
-        job = dict(row)
-        job["status"] = "running"
-
-        await db.commit()
-        return job
+    """Deprecated worker API; delegates claiming to SQLiteJobRepository."""
+    job = await _repository().claim_next()
+    return to_legacy_worker_payload(job) if job is not None else None
 
 
 async def finish_job(job_id: int) -> bool:
-    async with connect_database() as db:
-        cursor = await db.execute(
-            """
-            UPDATE jobs
-            SET status = 'completed',
-                updated_at = CURRENT_TIMESTAMP,
-                error = NULL
-            WHERE id = ? AND status = 'running'
-            """,
-            (job_id,),
-        )
-        await db.commit()
-        return cursor.rowcount == 1
+    """Deprecated worker API; complete only a currently running job."""
+    return await _repository().set_status(
+        job_id,
+        JobStatus.COMPLETED,
+        expected_status=JobStatus.RUNNING,
+    )
 
 
 async def fail_job(job_id: int, error: str) -> bool:
-    async with connect_database() as db:
-        cursor = await db.execute(
-            """
-            UPDATE jobs
-            SET status = 'failed',
-                updated_at = CURRENT_TIMESTAMP,
-                error = ?
-            WHERE id = ? AND status = 'running'
-            """,
-            (error[:500], job_id),
-        )
-        await db.commit()
-        return cursor.rowcount == 1
+    """Deprecated worker API; fail only a currently running job."""
+    return await _repository().set_status(
+        job_id,
+        JobStatus.FAILED,
+        expected_status=JobStatus.RUNNING,
+        error=error,
+    )
 
 
 async def get_queue_size() -> int:
-    async with connect_database() as db:
-        cursor = await db.execute(
-            """
-            SELECT COUNT(*)
-            FROM jobs
-            WHERE status = 'queued'
-            """
-        )
-        row = await cursor.fetchone()
-        return row[0] if row else 0
+    """Deprecated queue-size API; delegates reads to SQLiteJobRepository."""
+    return await _repository().count_queued()
