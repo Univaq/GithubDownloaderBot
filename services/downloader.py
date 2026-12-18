@@ -47,6 +47,7 @@ def _disk_budget_condition_for_current_loop() -> asyncio.Condition:
         _disk_budget_conditions[loop] = condition
     return condition
 
+
 ProgressCallback = Callable[
     [int, int | None],
     Awaitable[None],
@@ -95,7 +96,7 @@ async def acquire_download_storage() -> None:
 
             # Another active job owns the remaining reserved capacity.
             # Wait rather than failing a queued job that can run later.
-            await _disk_budget_condition.wait()
+            await condition.wait()
 
 
 async def release_download_storage() -> None:
