@@ -1,4 +1,3 @@
-
 import os
 from dataclasses import dataclass
 from pathlib import Path
@@ -17,7 +16,15 @@ def env_bool(name: str, default: bool = False) -> bool:
     if value is None:
         return default
 
-    return value.strip().lower() in {"1", "true", "yes", "on"}
+    normalized = value.strip().lower()
+    if normalized in {"1", "true", "yes", "on"}:
+        return True
+    if normalized in {"0", "false", "no", "off"}:
+        return False
+
+    raise RuntimeError(
+        f"{name} must be a valid boolean (true/false, yes/no, on/off, or 1/0)."
+    )
 
 
 def env_int(
