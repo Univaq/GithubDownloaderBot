@@ -5,6 +5,7 @@ import os
 import random
 import shutil
 import tempfile
+import threading
 import weakref
 from collections.abc import Awaitable, Callable
 from datetime import datetime, timezone
@@ -37,6 +38,28 @@ DISK_SAFETY_MARGIN_BYTES = 64 * 1024 * 1024
 
 _disk_budget_conditions: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
 _reserved_download_bytes = 0
+_disk_budget_lock = threading.Lock()
+
+
+def _try_reserve_download_bytes(reservation: int, required: int, free: int) -> bool:
+    """Atomically reserve process-wide disk capacity across event loops."""
+    global _reserved_download_bytes
+    with _disk_budget_lock:
+        if free - _reserved_download_bytes < required:
+            return False
+        _reserved_download_bytes += reservation
+        return True
+
+
+def _release_reserved_download_bytes(reservation: int) -> bool:
+    """Atomically release a reservation; return False on accounting underflow."""
+    global _reserved_download_bytes
+    with _disk_budget_lock:
+        if _reserved_download_bytes < reservation:
+            _reserved_download_bytes = 0
+            return False
+        _reserved_download_bytes -= reservation
+        return True
 
 
 def _disk_budget_condition_for_current_loop() -> asyncio.Condition:
@@ -89,14 +112,20 @@ async def acquire_download_storage() -> None:
                     "space is required."
                 )
 
-            available = usage.free - _reserved_download_bytes
-            if available >= required:
-                _reserved_download_bytes += reservation
+            if _try_reserve_download_bytes(
+                reservation,
+                required,
+                usage.free,
+            ):
                 return
 
-            # Another active job owns the remaining reserved capacity.
-            # Wait rather than failing a queued job that can run later.
-            await condition.wait()
+            # A different event loop may own the reservation and cannot notify
+            # this loop's Condition. A bounded wait keeps cross-loop waiters
+            # responsive while same-loop releases still notify immediately.
+            try:
+                await asyncio.wait_for(condition.wait(), timeout=1.0)
+            except asyncio.TimeoutError:
+                pass
 
 
 async def release_download_storage() -> None:
@@ -105,12 +134,9 @@ async def release_download_storage() -> None:
 
     condition = _disk_budget_condition_for_current_loop()
     async with condition:
-        if _reserved_download_bytes < settings.max_download_bytes:
+        if not _release_reserved_download_bytes(settings.max_download_bytes):
             logger.error("Download disk reservation accounting underflow")
-            _reserved_download_bytes = 0
             return
-
-        _reserved_download_bytes -= settings.max_download_bytes
         condition.notify_all()
 
 
