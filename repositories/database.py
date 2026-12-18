@@ -1,6 +1,9 @@
 from repositories.database_connection import connect_database
 
 
+JOB_RETENTION_DAYS = 30
+
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS jobs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -127,6 +130,7 @@ async def initialize_database() -> None:
                 """
             )
 
+            # Expired selections are no longer usable after 24 hours.
             await db.execute(
                 """
                 DELETE FROM selections
@@ -142,6 +146,17 @@ async def initialize_database() -> None:
                     error = 'Interrupted by process restart'
                 WHERE status = 'running'
                 """
+            )
+
+            # Keep recent terminal outcomes for operational troubleshooting.
+            # Never prune queued/running jobs; those are active work.
+            await db.execute(
+                """
+                DELETE FROM jobs
+                WHERE status IN ('completed', 'failed')
+                  AND updated_at <= datetime('now', ?)
+                """,
+                (f"-{JOB_RETENTION_DAYS} days",),
             )
 
             await db.commit()
