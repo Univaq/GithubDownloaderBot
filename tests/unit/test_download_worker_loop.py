@@ -253,7 +253,7 @@ async def test_worker_loop_uses_injected_gateway_for_failure(monkeypatch):
     legacy_fail.assert_not_awaited()
     bot.send_message.assert_awaited_once_with(
         chat_id=40,
-        text="Download or upload failed. Please try again later.",
+        text="We couldn’t complete your download. Please try again in a moment.",
     )
 
 
