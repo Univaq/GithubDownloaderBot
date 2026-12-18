@@ -88,7 +88,8 @@ prepare_project() {
     register_generated_artifact_excludes "$BOOTSTRAP_INSTALL_DIR"
     local_git remote get-url origin >/dev/null 2>&1 ||
       fail "The existing project directory has no valid Git origin."
-    if [[ -n "$(local_git status --porcelain)" ]]; then
+    local_changes="$(local_git status --porcelain --untracked-files=all | grep -vE '^\?\? src/[^/]+\.egg-info(/|$)' || true)"
+    if [[ -n "$local_changes" ]]; then
       fail "Local project changes were detected. The installer will not overwrite them. Back up or commit those changes, then retry."
     fi
 
