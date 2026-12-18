@@ -7,7 +7,10 @@ import pytest
 from services import downloader
 
 
-def _status_error(status_code: int, headers: dict | None = None) -> httpx.HTTPStatusError:
+def _status_error(
+    status_code: int,
+    headers: dict | None = None,
+) -> httpx.HTTPStatusError:
     request = httpx.Request("GET", "https://codeload.github.com/example/repo")
     response = httpx.Response(
         status_code,
@@ -38,7 +41,10 @@ def test_retry_delay_caps_retry_after() -> None:
         request=httpx.Request("GET", "https://example.com"),
     )
 
-    assert downloader._retry_delay(1, response) == downloader.MAX_RETRY_AFTER_SECONDS
+    assert (
+        downloader._retry_delay(1, response)
+        == downloader.MAX_RETRY_AFTER_SECONDS
+    )
 
 
 @pytest.mark.asyncio
