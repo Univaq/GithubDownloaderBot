@@ -19,6 +19,7 @@ from handlers.release_assets import router as release_assets_router
 from handlers.readme import router as readme_router
 from handlers.menu import router as menu_router
 from handlers.favorites import router as favorites_router
+from middlewares.access_control import AccessControlMiddleware
 from repositories.database import initialize_database
 from workers.download_worker import worker_loop
 from github_bot.infrastructure.database.sqlite_job_repository import SQLiteJobRepository
@@ -124,7 +125,6 @@ async def temporary_file_cleanup_loop(stop_event: asyncio.Event) -> None:
                         removed,
                     )
             except Exception:
-                # A cleanup failure must not terminate the bot or worker.
                 logger.exception("Periodic temporary-file cleanup failed")
 
 
@@ -160,6 +160,10 @@ async def main() -> None:
     bot = create_bot()
     dp = Dispatcher()
     stop_event = asyncio.Event()
+
+    access_middleware = AccessControlMiddleware()
+    dp.message.outer_middleware(access_middleware)
+    dp.callback_query.outer_middleware(access_middleware)
 
     dp.include_router(start_router)
     dp.include_router(search_router)
@@ -199,8 +203,10 @@ async def main() -> None:
 
         bot_info = await bot.get_me()
         logger.info(
-            "Bot is ready: @%s",
+            "Bot is ready: @%s | access_mode=%s | allowed_users=%s",
             bot_info.username,
+            settings.access_mode,
+            len(settings.allowed_user_ids),
         )
 
         await _run_polling_with_worker_supervision(
