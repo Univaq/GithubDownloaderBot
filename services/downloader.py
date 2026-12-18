@@ -2,8 +2,11 @@
 import asyncio
 import logging
 import os
+import random
 import shutil
 import tempfile
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from urllib.parse import urljoin, urlparse
@@ -26,7 +29,9 @@ MAX_REDIRECTS = 5
 CHUNK_SIZE = 64 * 1024
 
 MAX_DOWNLOAD_ATTEMPTS = 3
-RETRY_DELAY_SECONDS = 2
+RETRY_DELAY_SECONDS = 2.0
+MAX_RETRY_AFTER_SECONDS = 30.0
+RETRYABLE_HTTP_STATUSES = {429, 500, 502, 503, 504}
 DISK_SAFETY_MARGIN_BYTES = 64 * 1024 * 1024
 
 _disk_budget_condition = asyncio.Condition()
@@ -269,28 +274,77 @@ async def download_to_temp_once(
         raise
 
 
+def _retry_delay(
+    attempt: int,
+    response: httpx.Response | None = None,
+) -> float:
+    """Return a bounded delay, honoring a valid Retry-After header."""
+    if response is not None:
+        retry_after = response.headers.get("Retry-After")
+        if retry_after:
+            try:
+                delay = float(retry_after)
+            except ValueError:
+                try:
+                    retry_at = parsedate_to_datetime(retry_after)
+                    if retry_at.tzinfo is None:
+                        retry_at = retry_at.replace(tzinfo=timezone.utc)
+                    delay = (
+                        retry_at - datetime.now(timezone.utc)
+                    ).total_seconds()
+                except (TypeError, ValueError, OverflowError):
+                    delay = -1.0
+
+            if delay >= 0:
+                return min(delay, MAX_RETRY_AFTER_SECONDS)
+
+    backoff = RETRY_DELAY_SECONDS * (2 ** (attempt - 1))
+    return min(backoff + random.uniform(0.0, 0.5), MAX_RETRY_AFTER_SECONDS)
+
+
 async def download_to_temp(
     url: str,
     progress_callback: ProgressCallback | None = None,
 ) -> Path:
-    """Download a file with retries for transient network errors."""
+    """Download with bounded retries for transient transport and HTTP errors.
+
+    Only the idempotent GET download is retried. Telegram uploads are handled
+    separately and must not be blindly repeated after an ambiguous response.
+    """
     for attempt in range(1, MAX_DOWNLOAD_ATTEMPTS + 1):
         try:
             return await download_to_temp_once(
                 url,
                 progress_callback=progress_callback,
             )
-        except (httpx.TimeoutException, httpx.NetworkError):
-            if attempt >= MAX_DOWNLOAD_ATTEMPTS:
+        except httpx.HTTPStatusError as exc:
+            if (
+                exc.response.status_code not in RETRYABLE_HTTP_STATUSES
+                or attempt >= MAX_DOWNLOAD_ATTEMPTS
+            ):
                 raise
-
+            delay = _retry_delay(attempt, exc.response)
             logger.warning(
-                "Temporary download network error; retrying attempt %s of %s.",
+                "GitHub download returned HTTP %s; retrying attempt %s of %s "
+                "after %.1f seconds.",
+                exc.response.status_code,
                 attempt + 1,
                 MAX_DOWNLOAD_ATTEMPTS,
+                delay,
+            )
+        except httpx.TransportError:
+            if attempt >= MAX_DOWNLOAD_ATTEMPTS:
+                raise
+            delay = _retry_delay(attempt)
+            logger.warning(
+                "Temporary download transport error; retrying attempt %s "
+                "of %s after %.1f seconds.",
+                attempt + 1,
+                MAX_DOWNLOAD_ATTEMPTS,
+                delay,
             )
 
-            await asyncio.sleep(RETRY_DELAY_SECONDS * attempt)
+        await asyncio.sleep(delay)
 
     raise RuntimeError("Download failed after all retry attempts.")
 
