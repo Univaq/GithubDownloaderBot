@@ -212,7 +212,7 @@ The installer downloads the official `main` branch to `/opt/github-downloader-bo
 
 During installation, the script installs operating-system prerequisites, uses a system Python 3.12+ when available or provisions a managed Python 3.12 runtime automatically, creates a dedicated unprivileged `githubbot` account, creates a virtual environment, installs the project, asks for the Telegram token without echoing it, writes a mode-600 `.env`, and installs/enables a systemd service. Existing `.env` files are preserved.
 
-The management dashboard and its operational functions are embedded in the root-level `install.sh`. The older `scripts/manage.sh` file is retained for compatibility but is not launched by the one-command installer.
+The management dashboard and all Linux installation and management functions are embedded in the root-level `install.sh`; there is no separate Linux manager script.
 
 See [docs/installer.md](docs/installer.md) for supported systems, operation details, and current limitations.
 
