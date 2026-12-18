@@ -6,6 +6,7 @@ from repositories.database_connection import connect_database
 
 
 JOB_RETENTION_DAYS = 30
+JOB_RECOVERY_SCHEMA_VERSION = 2
 SQLITE_INITIALIZATION_RETRY_SECONDS = 30.0
 
 
@@ -162,13 +163,48 @@ async def initialize_database() -> None:
                 """
             )
 
+            version_cursor = await db.execute("PRAGMA user_version")
+            schema_version = int((await version_cursor.fetchone())[0])
+
+            if schema_version < JOB_RECOVERY_SCHEMA_VERSION:
+                # Before the delivery marker existed, a legacy RUNNING job
+                # might already have reached Telegram. Never replay it.
+                await db.execute(
+                    """
+                    UPDATE jobs
+                    SET status = 'failed',
+                        updated_at = CURRENT_TIMESTAMP,
+                        error = 'Legacy job interrupted during upgrade; delivery outcome unknown'
+                    WHERE status = 'running'
+                    """
+                )
+                await db.execute(
+                    f"PRAGMA user_version = {JOB_RECOVERY_SCHEMA_VERSION}"
+                )
+            else:
+                # The current worker commits DELIVERING before its first
+                # Telegram send. RUNNING therefore means download/preparation
+                # only and is safe to retry after a process crash.
+                await db.execute(
+                    """
+                    UPDATE jobs
+                    SET status = 'queued',
+                        updated_at = CURRENT_TIMESTAMP,
+                        error = NULL
+                    WHERE status = 'running'
+                    """
+                )
+
+            # Telegram may have accepted the file even if the response or
+            # local completion write was lost. Keep this terminal and never
+            # auto-retry it; an operator/user can inspect and retry manually.
             await db.execute(
                 """
                 UPDATE jobs
                 SET status = 'failed',
                     updated_at = CURRENT_TIMESTAMP,
-                    error = 'Interrupted by process restart'
-                WHERE status = 'running'
+                    error = 'Delivery outcome unknown after restart; automatic retry prevented'
+                WHERE status = 'delivering'
                 """
             )
 
