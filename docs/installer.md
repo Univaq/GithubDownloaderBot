@@ -65,4 +65,4 @@ Docker Engine itself is left installed. System journal history is not globally p
 
 ## Implementation note
 
-The root-level `install.sh` contains both the bootstrap and the complete interactive management dashboard. `scripts/manage.sh` remains in the repository as a legacy compatibility script; the one-command installer does not execute it.
+The root-level `install.sh` contains both the bootstrap and the complete interactive management dashboard. All Linux installation and management actions are implemented in this single script.
