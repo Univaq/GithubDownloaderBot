@@ -1,4 +1,5 @@
 import asyncio
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from collections import namedtuple
 from types import SimpleNamespace
@@ -120,4 +121,50 @@ def test_disk_reservation_accounting_is_atomic_across_threads(
     assert sum(results) == 1
     assert downloader._reserved_download_bytes == reservation
     assert downloader._release_reserved_download_bytes(reservation)
+    assert downloader._reserved_download_bytes == 0
+
+
+
+@pytest.mark.asyncio
+async def test_low_disk_wait_recovers_when_other_event_loop_releases_reservation(
+    tmp_path, monkeypatch
+):
+    usage = namedtuple("Usage", "total used free")
+    reservation = 49 * 1024 * 1024
+    required = reservation + downloader.DISK_SAFETY_MARGIN_BYTES
+    patch_download_settings(monkeypatch, tmp_path, reservation)
+    monkeypatch.setattr(downloader, "_reserved_download_bytes", 0)
+    monkeypatch.setattr(
+        downloader.shutil,
+        "disk_usage",
+        lambda _path: usage(
+            1_000_000_000,
+            990 * 1024 * 1024,
+            10 * 1024 * 1024,
+        ),
+    )
+    assert downloader._try_reserve_download_bytes(
+        reservation,
+        required,
+        required + reservation,
+    )
+
+    waiter_started = threading.Event()
+
+    def run_waiter():
+        async def wait_for_capacity():
+            waiter_started.set()
+            with pytest.raises(OSError, match="Insufficient disk space"):
+                await downloader.acquire_download_storage()
+
+        asyncio.run(wait_for_capacity())
+
+    loop = asyncio.get_running_loop()
+    waiter = loop.run_in_executor(None, run_waiter)
+    assert await asyncio.to_thread(waiter_started.wait, 2)
+
+    # Simulate a release in another event loop: no notification reaches the
+    # waiter's loop-local Condition, so it must periodically recheck capacity.
+    assert downloader._release_reserved_download_bytes(reservation)
+    await asyncio.wait_for(waiter, timeout=3)
     assert downloader._reserved_download_bytes == 0
