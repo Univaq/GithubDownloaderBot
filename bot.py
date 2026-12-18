@@ -126,6 +126,31 @@ async def temporary_file_cleanup_loop(stop_event: asyncio.Event) -> None:
                 logger.exception("Periodic temporary-file cleanup failed")
 
 
+async def _run_polling_with_worker_supervision(
+    polling: object,
+    worker_task: asyncio.Task,
+    stop_event: asyncio.Event,
+) -> None:
+    """Keep Telegram polling alive only while the download worker is healthy."""
+    polling_task = asyncio.create_task(polling, name="telegram-polling")
+    try:
+        done, _ = await asyncio.wait(
+            {polling_task, worker_task},
+            return_when=asyncio.FIRST_COMPLETED,
+        )
+
+        if worker_task in done and not stop_event.is_set():
+            # Propagate the worker exception, or report an unexpected clean exit.
+            await worker_task
+            raise RuntimeError("Download worker stopped unexpectedly.")
+
+        await polling_task
+    finally:
+        if not polling_task.done():
+            polling_task.cancel()
+            await asyncio.gather(polling_task, return_exceptions=True)
+
+
 async def main() -> None:
     await initialize_database()
     await cleanup_temporary_files()
@@ -175,9 +200,13 @@ async def main() -> None:
             bot_info.username,
         )
 
-        await dp.start_polling(
-            bot,
-            drop_pending_updates=False,
+        await _run_polling_with_worker_supervision(
+            dp.start_polling(
+                bot,
+                drop_pending_updates=False,
+            ),
+            worker_task,
+            stop_event,
         )
 
     finally:
