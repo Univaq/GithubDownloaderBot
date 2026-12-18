@@ -87,3 +87,38 @@ async def test_enqueue_selection_rejects_full_queue_without_consuming_selection(
             "SELECT COUNT(*) FROM selections WHERE id = 'valid'"
         )).fetchone()
     assert remaining[0] == 1
+
+
+
+@pytest.mark.asyncio
+async def test_concurrent_enqueues_never_exceed_global_queue_limit(tmp_path, monkeypatch):
+    database = await make_database(tmp_path, monkeypatch)
+    await insert_selection(database, "first", 7)
+    await insert_selection(database, "second", 8)
+
+    repository = SQLiteJobRepository(database)
+    results = await __import__("asyncio").gather(
+        *(
+            repository.enqueue_selection(
+                selection_id,
+                user_id,
+                None,
+                None,
+                max_queue_size=1,
+                max_active_per_user=5,
+            )
+            for selection_id, user_id in (("first", 7), ("second", 8))
+        )
+    )
+
+    assert sum(result.accepted for result in results) == 1
+    assert sum(
+        result.rejection is EnqueueRejection.GLOBAL_QUEUE_FULL
+        for result in results
+    ) == 1
+
+    async with aiosqlite.connect(database) as db:
+        queued = await (
+            await db.execute("SELECT COUNT(*) FROM jobs WHERE status = 'queued'")
+        ).fetchone()
+    assert queued[0] == 1
