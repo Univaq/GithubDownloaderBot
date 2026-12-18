@@ -22,3 +22,16 @@ def test_completed_job_cannot_start_or_cancel() -> None:
     )
     assert not job.can_start()
     assert not job.can_cancel()
+
+
+
+def test_delivering_job_cannot_be_cancelled():
+    job = DownloadJob(
+        id=1,
+        user_id=10,
+        chat_id=20,
+        source_url="https://github.com/example/project/archive/refs/heads/main.zip",
+        status=JobStatus.DELIVERING,
+    )
+    assert not job.can_start()
+    assert not job.can_cancel()
