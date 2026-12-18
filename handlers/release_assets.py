@@ -18,6 +18,7 @@ from repositories.favorites import is_favorite
 from repositories.selections import create_selection
 from services.callback_cache import get_release, get_repository, store_release
 from github_bot.application.services.job_service import JobService
+from github_bot.domain.entities.enqueue_result import EnqueueRejection
 from services.github import (
     GitHubError,
     GitHubNotFoundError,
@@ -323,7 +324,7 @@ async def enqueue_download(callback: CallbackQuery, job_service: JobService):
         )
         return
 
-    if job_id is None or job_id in {-1, -2}:
+    if not job_id.accepted:
         try:
             await queue_message.delete()
         except Exception:
@@ -332,22 +333,18 @@ async def enqueue_download(callback: CallbackQuery, job_service: JobService):
                 exc_info=True,
             )
 
-        if job_id == -1:
-            await callback.answer(
+        rejection_messages = {
+            EnqueueRejection.GLOBAL_QUEUE_FULL:
                 "The download queue is full right now. Please try again shortly.",
-                show_alert=True,
-            )
-        elif job_id == -2:
-            await callback.answer(
+            EnqueueRejection.USER_LIMIT_REACHED:
                 "You already have the maximum number of active downloads (5). Wait for one to finish before adding another.",
-                show_alert=True,
-            )
-        else:
-            await callback.answer(
-                "This selection is invalid or has already been used. Please select it again. Please select it again.",
-                show_alert=True,
-            )
-
+            EnqueueRejection.INVALID_SELECTION:
+                "This selection is invalid or has already been used. Please select it again.",
+        }
+        await callback.answer(
+            rejection_messages[job_id.rejection],
+            show_alert=True,
+        )
         return
 
     # فقط بعد از ثبت موفق دانلود، پیام قبلی ربات را حذف می‌کنیم.
