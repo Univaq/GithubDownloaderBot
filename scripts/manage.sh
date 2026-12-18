@@ -181,7 +181,7 @@ logs_menu() {
         if [[ "$lines" =~ ^[1-9][0-9]*$ ]]; then journalctl -u "$SERVICE_NAME" -n "$lines" --no-pager || true
         else warn "عدد واردشده معتبر نیست."; fi
         pause ;;
-      3) printf 'برای خروج از نمایش زنده Ctrl+C بزنید.\n'; journalctl -u "$SERVICE_NAME" -f ;;
+      3) printf 'برای خروج از نمایش زنده Ctrl+C بزنید.\n'; journalctl -u "$SERVICE_NAME" -f || true ;;
       0) return ;;
       *) warn "گزینه نامعتبر است."; pause ;;
     esac
