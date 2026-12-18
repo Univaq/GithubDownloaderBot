@@ -58,7 +58,7 @@ async def test_concurrent_initialization_applies_legacy_migrations_once(
         status, error = await cursor.fetchone()
 
     assert status == "failed"
-    assert error == "Interrupted by process restart"
+    assert error == "Legacy job interrupted during upgrade; delivery outcome unknown"
 
 
 @pytest.mark.asyncio
@@ -135,6 +135,7 @@ async def test_startup_retention_prunes_old_terminal_jobs_and_expired_selections
                 ("https://github.com/example/recent", "completed", "2099-01-01 00:00:00"),
                 ("https://github.com/example/queued", "queued", "2000-01-01 00:00:00"),
                 ("https://github.com/example/running", "running", "2000-01-01 00:00:00"),
+                ("https://github.com/example/delivering", "delivering", "2000-01-01 00:00:00"),
             ],
         )
         await db.executemany(
@@ -163,7 +164,8 @@ async def test_startup_retention_prunes_old_terminal_jobs_and_expired_selections
     assert jobs == {
         ("recent", "completed"),
         ("queued", "queued"),
-        ("running", "failed"),
+        ("running", "queued"),
+        ("delivering", "failed"),
     }
     assert selections == {"fresh"}
 
@@ -173,3 +175,40 @@ async def test_startup_retention_prunes_old_terminal_jobs_and_expired_selections
         )
         indexes = {row[0] for row in await cursor.fetchall()}
     assert "idx_jobs_terminal_updated" in indexes
+
+
+
+@pytest.mark.asyncio
+async def test_startup_requeues_downloads_but_quarantines_ambiguous_deliveries(
+    tmp_path, monkeypatch
+):
+    database_path = tmp_path / "recovery.db"
+    use_database_path(monkeypatch, database_path)
+    await initialize_database()
+
+    async with aiosqlite.connect(database_path) as db:
+        await db.executemany(
+            """
+            INSERT INTO jobs (user_id, chat_id, repo_url, status)
+            VALUES (1, 1, ?, ?)
+            """,
+            [
+                ("https://github.com/example/pre-delivery", "running"),
+                ("https://github.com/example/in-delivery", "delivering"),
+            ],
+        )
+        await db.commit()
+
+    await initialize_database()
+
+    async with aiosqlite.connect(database_path) as db:
+        cursor = await db.execute(
+            "SELECT repo_url, status, error FROM jobs ORDER BY id"
+        )
+        jobs = await cursor.fetchall()
+
+    assert jobs[0][1:] == ("queued", None)
+    assert jobs[1][1] == "failed"
+    assert jobs[1][2] == (
+        "Delivery outcome unknown after restart; automatic retry prevented"
+    )
