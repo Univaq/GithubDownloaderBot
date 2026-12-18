@@ -21,6 +21,7 @@ env/
 # Runtime data and temporary files
 data/*.db
 data/*.db-*
+data/telegram-bot-api/
 downloads/
 *.tmp
 
