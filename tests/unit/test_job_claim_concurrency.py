@@ -1,4 +1,6 @@
 import asyncio
+import threading
+from contextlib import asynccontextmanager
 
 import aiosqlite
 import pytest
@@ -7,6 +9,7 @@ from types import SimpleNamespace
 
 import repositories.database_connection as database_connection
 from github_bot.domain.entities.download_job import JobStatus
+from github_bot.infrastructure.database.connection import SQLiteConnectionFactory
 from github_bot.infrastructure.database.sqlite_job_repository import SQLiteJobRepository
 from repositories.database import initialize_database
 
@@ -189,10 +192,25 @@ async def test_claim_waits_for_external_sqlite_writer_then_succeeds(
     writer = await aiosqlite.connect(database_path, timeout=1)
     await writer.execute("BEGIN IMMEDIATE")
 
+    begin_attempted = threading.Event()
+    original_connect = SQLiteConnectionFactory.connect
+
+    @asynccontextmanager
+    async def observed_connect(factory):
+        async with original_connect(factory) as db:
+            def observe_statement(statement):
+                if statement.strip().upper() == "BEGIN IMMEDIATE":
+                    begin_attempted.set()
+
+            await db.set_trace_callback(observe_statement)
+            yield db
+
+    monkeypatch.setattr(SQLiteConnectionFactory, "connect", observed_connect)
     repository = SQLiteJobRepository(database_path)
     claim_task = asyncio.create_task(repository.claim_next())
     try:
-        await asyncio.sleep(0.05)
+        reached_begin = await asyncio.to_thread(begin_attempted.wait, 2)
+        assert reached_begin, "claim did not reach BEGIN IMMEDIATE"
         assert not claim_task.done(), "claim should wait while another writer owns the lock"
 
         await writer.commit()
