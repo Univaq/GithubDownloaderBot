@@ -10,6 +10,7 @@ class FakeJobRepository:
         self.job = job
         self.queued = queued
         self.updated = None
+        self.enqueue_args = None
 
     async def get_by_id(self, job_id):
         return self.job if self.job and self.job.id == job_id else None
@@ -33,6 +34,16 @@ class FakeJobRepository:
             error=error,
         )
         return True
+
+    async def enqueue_selection(
+        self, selection_id, user_id, queue_message_id, queue_chat_id,
+        *, max_queue_size, max_active_per_user,
+    ):
+        self.enqueue_args = (
+            selection_id, user_id, queue_message_id, queue_chat_id,
+            max_queue_size, max_active_per_user,
+        )
+        return 42
 
     async def count_queued(self):
         return self.queued
@@ -81,3 +92,18 @@ async def test_concurrent_state_change_is_not_overwritten():
     assert repository.job.status is JobStatus.RUNNING
     assert repository.updated is None
 
+
+
+@pytest.mark.asyncio
+async def test_enqueue_selection_delegates_limits_and_telegram_message_ids():
+    repository = FakeJobRepository()
+    service = JobService(
+        repository,
+        max_queue_size=100,
+        max_active_per_user=5,
+    )
+
+    result = await service.enqueue_selection("selection", 10, 20, 30)
+
+    assert result == 42
+    assert repository.enqueue_args == ("selection", 10, 20, 30, 100, 5)
