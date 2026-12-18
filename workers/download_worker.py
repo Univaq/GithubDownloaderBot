@@ -2,6 +2,8 @@
 import asyncio
 import logging
 import time
+import re
+from pathlib import PurePosixPath
 from collections.abc import Awaitable, Callable
 from typing import Protocol
 from pathlib import Path
@@ -26,6 +28,17 @@ logger = logging.getLogger(__name__)
 
 UploadProgress = Callable[[int], Awaitable[None]]
 TELEGRAM_UPLOAD_TIMEOUT_SECONDS = 300
+
+
+def safe_download_filename(filename: str | None, fallback: str = "download") -> str:
+    """Return a safe, bounded filename for Telegram document metadata."""
+    candidate = str(filename or fallback).replace("\\\\", "/")
+    candidate = PurePosixPath(candidate).name
+    candidate = re.sub(r"[\\x00-\\x1f\\x7f]", "", candidate)
+    candidate = candidate.strip(" .")
+    if candidate in {"", ".", ".."}:
+        candidate = fallback
+    return candidate[:128]
 
 
 class WorkerJobGateway(Protocol):
@@ -313,7 +326,7 @@ async def process_download_job(bot: Bot, job: dict) -> None:
             chat_id=job["chat_id"],
             document=ProgressInputFile(
                 path=path,
-                filename=job.get("file_name") or path.name,
+                filename=safe_download_filename(job.get("file_name"), path.name),
                 progress_callback=on_upload_progress,
             ),
             caption="Your GitHub file is ready to go!",
@@ -391,10 +404,10 @@ async def _run_claimed_job(
     try:
         await process_download_job(bot, job)
     except Exception as exc:
-        logger.exception("Download job %s failed", job_id)
+        logger.error("Download job %s failed (%s)", job_id, type(exc).__name__)
 
         try:
-            marked_failed = await gateway.mark_failed(job_id, str(exc))
+            marked_failed = await gateway.mark_failed(job_id, f"Download failed ({type(exc).__name__}).")
             if not marked_failed:
                 logger.warning("Job %s could not be marked as failed.", job_id)
         except Exception:
