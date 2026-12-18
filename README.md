@@ -70,6 +70,10 @@ Do not run two polling instances with the same Telegram bot token at the same ti
 
 The production bot uses the SQLite job repository through the worker gateway for atomic job claiming and compare-and-set completion/failure transitions. The legacy persistence facade remains only for compatibility with existing application modules and tests; it is not selected by a runtime environment flag.
 
+## Download disk capacity
+
+Each active download reserves its configured maximum file size before creating a temporary file. Reservations remain held through the Telegram upload and temporary-file cleanup. Concurrent jobs wait for another reservation to be released, and a 64 MiB free-space safety margin is preserved before a new reservation is granted. This coordination is process-local; run one bot polling/worker instance per shared downloads directory. Multiple independent worker processes sharing the same downloads directory require a centralized reservation backend before being supported.
+
 ## Tests and CI
 
 Run checks locally with:
