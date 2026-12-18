@@ -43,7 +43,7 @@ sudo chmod 600 .env
 
 A GitHub token is optional; omitting it uses unauthenticated GitHub API limits. Keep `USE_LOCAL_BOT_API=false` unless a separately managed, reachable Telegram Local Bot API server is intentionally configured. `MAX_CONCURRENT_JOBS` accepts 1–8 and defaults to 1. Start conservatively; increasing concurrency also increases simultaneous network, memory, disk and Telegram upload activity. The configured download limit must remain within the Telegram Bot API upload limit applicable to your deployment.
 
-Never commit `.env`, tokens, the database, or downloaded files.
+For a private bot, set `ACCESS_MODE=private` and provide a comma-separated `ALLOWED_USER_IDS` list. Include the administrator's Telegram user ID to retain access. Unauthorized updates are silently ignored by the bot.\n\nNever commit `.env`, tokens, the database, or downloaded files.
 
 ## 3. Install a systemd service
 
