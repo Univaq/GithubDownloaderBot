@@ -39,6 +39,18 @@ class SQLiteWorkerJobGateway:
 
     async def mark_failed(self, job_id: int, error: str) -> bool:
         """Fail only jobs in a state owned by the production worker."""
+        # Download/preparation failures happen before Telegram delivery and
+        # must be terminal from RUNNING. If delivery has started, use the
+        # DELIVERING transition instead; the compare-and-set keeps both paths
+        # safe against concurrent state changes.
+        marked_failed = await self._repository.set_status(
+            job_id,
+            JobStatus.FAILED,
+            expected_status=JobStatus.RUNNING,
+            error=error,
+        )
+        if marked_failed:
+            return True
         return await self._repository.set_status(
             job_id,
             JobStatus.FAILED,
