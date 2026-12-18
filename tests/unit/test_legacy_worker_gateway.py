@@ -54,13 +54,13 @@ async def test_gateway_uses_running_compare_and_set_for_terminal_states():
         JobStatus.COMPLETED,
     )
     assert repository.set_status.await_args_list[0].kwargs == {
-        "expected_status": JobStatus.RUNNING,
+        "expected_status": JobStatus.DELIVERING,
     }
     assert repository.set_status.await_args_list[1].args == (
         22,
         JobStatus.FAILED,
     )
     assert repository.set_status.await_args_list[1].kwargs == {
-        "expected_status": JobStatus.RUNNING,
+        "expected_status": JobStatus.DELIVERING,
         "error": "network error",
     }
