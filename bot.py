@@ -17,7 +17,7 @@ from handlers.release_assets import router as release_assets_router
 from handlers.readme import router as readme_router
 from handlers.menu import router as menu_router
 from handlers.favorites import router as favorites_router
-from repositories.jobs import initialize_database
+from repositories.database import initialize_database
 from workers.download_worker import worker_loop
 from github_bot.infrastructure.database.sqlite_job_repository import SQLiteJobRepository
 from github_bot.workers.sqlite_worker_gateway import SQLiteWorkerJobGateway
