@@ -1,3 +1,5 @@
+import pytest
+
 from github_bot.domain.entities.download_job import JobStatus
 from github_bot.workers.sqlite_worker_gateway import SQLiteWorkerJobGateway
 
@@ -14,6 +16,7 @@ class RecordingRepository:
         return self.results.pop(0)
 
 
+@pytest.mark.asyncio
 async def test_mark_delivering_requires_running_state():
     repository = RecordingRepository()
     gateway = SQLiteWorkerJobGateway(repository)
@@ -24,6 +27,7 @@ async def test_mark_delivering_requires_running_state():
     ]
 
 
+@pytest.mark.asyncio
 async def test_mark_completed_accepts_delivery_state():
     repository = RecordingRepository([True])
     gateway = SQLiteWorkerJobGateway(repository)
@@ -34,6 +38,7 @@ async def test_mark_completed_accepts_delivery_state():
     ]
 
 
+@pytest.mark.asyncio
 async def test_mark_failed_accepts_delivery_state():
     repository = RecordingRepository([True])
     gateway = SQLiteWorkerJobGateway(repository)
