@@ -53,7 +53,7 @@ class AccessControlMiddleware(BaseMiddleware):
                 self._states = {
                     uid: state
                     for uid, state in self._states.items()
-                    if state[1] >= cutoff or state[0] < self._BURST_CAPACITY
+                    if state[1] >= cutoff
                 }
 
             return allowed, should_notify
