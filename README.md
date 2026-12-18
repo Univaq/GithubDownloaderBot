@@ -66,6 +66,10 @@ If you already created `.venv` with a different Python version, remove that envi
 
 Do not run two polling instances with the same Telegram bot token at the same time. Set `MAX_CONCURRENT_JOBS` between 1 and 8; the default is 1. Download and upload streams use bounded 64 KiB chunks, while the worker limit bounds the number of simultaneous network transfers and progress tasks.
 
+## Abuse and download safety
+
+The download queue accepts at most 100 queued jobs globally and at most 5 queued or running jobs per Telegram user. The per-user check is performed in the same SQLite write transaction as enqueueing, so concurrent callbacks cannot bypass the limit. Download URLs must use HTTPS and an explicitly allowed GitHub asset host; every redirect destination is validated before it is requested. User-controlled and GitHub-provided filenames are reduced to a safe basename, stripped of control characters, and limited to 128 characters before being sent to Telegram. Failure logs and persisted job errors omit raw exception messages to avoid leaking signed download URLs or query tokens.
+
 ## Network resilience
 
 GitHub file downloads use bounded streaming requests with a 60-second inactivity read timeout. Transient transport failures and HTTP 429/500/502/503/504 responses are retried up to three attempts with exponential backoff and jitter; a valid `Retry-After` header is honored up to 30 seconds. Permanent HTTP errors and GitHub rate-limit responses are surfaced without automatic retry. Telegram API calls use a 60-second session timeout; file uploads receive a dedicated 300-second request timeout. Telegram file uploads are deliberately not retried automatically because a lost response can make delivery ambiguous and a retry could send duplicate files.
