@@ -93,7 +93,7 @@ UNIT
   chmod 644 "/etc/systemd/system/${SERVICE_NAME}.service"
 }
 configure_env() {
-  local token github_token
+  local token github_token previous_umask
   if [[ -f "${INSTALL_DIR}/.env" ]]; then
     log "فایل .env موجود است؛ تنظیمات قبلی حفظ می‌شود."
     chmod 600 "${INSTALL_DIR}/.env"
@@ -104,6 +104,7 @@ configure_env() {
   read -r -s -p "BOT_TOKEN: " token; printf '\n'
   [[ -n "$token" ]] || { die "توکن تلگرام نمی‌تواند خالی باشد."; return 1; }
   read -r -s -p "GitHub token (اختیاری؛ برای رد شدن Enter): " github_token; printf '\n'
+  previous_umask="$(umask)"
   umask 077
   cat >"${INSTALL_DIR}/.env" <<ENV
 BOT_TOKEN=$token
@@ -114,6 +115,7 @@ MAX_CONCURRENT_JOBS=1
 MAX_QUEUE_SIZE=100
 MAX_DOWNLOAD_MB=49
 ENV
+  umask "$previous_umask"
   chown "${SERVICE_USER}:${SERVICE_GROUP}" "${INSTALL_DIR}/.env"
   chmod 600 "${INSTALL_DIR}/.env"
   unset token github_token
@@ -138,6 +140,10 @@ install_app() {
   [[ -x "${INSTALL_DIR}/.venv/bin/python" ]] || "$PYTHON_BIN" -m venv "${INSTALL_DIR}/.venv"
   "${INSTALL_DIR}/.venv/bin/python" -m pip install --upgrade pip
   "${INSTALL_DIR}/.venv/bin/python" -m pip install -e "$INSTALL_DIR"
+
+  # The service user must be able to traverse and read the root-owned venv.
+  # Repair existing environments too, not only newly-created ones.
+  chmod -R a+rX,u+w,go-w "${INSTALL_DIR}/.venv"
 
   chown -R root:"$SERVICE_GROUP" "$INSTALL_DIR"
   chown "${SERVICE_USER}:${SERVICE_GROUP}" "${INSTALL_DIR}/.env"
