@@ -1,0 +1,56 @@
+import asyncio
+from collections import namedtuple
+
+import pytest
+
+from config import settings
+import services.downloader as downloader
+
+
+@pytest.mark.asyncio
+async def test_disk_reservations_prevent_concurrent_overcommit(tmp_path, monkeypatch):
+    usage = namedtuple("Usage", "total used free")
+    monkeypatch.setattr(settings, "downloads_dir", tmp_path)
+    monkeypatch.setattr(settings, "max_download_bytes", 49 * 1024 * 1024)
+    monkeypatch.setattr(
+        downloader.shutil,
+        "disk_usage",
+        lambda _path: usage(1_000_000_000, 870 * 1024 * 1024, 130 * 1024 * 1024),
+    )
+    monkeypatch.setattr(downloader, "_reserved_download_bytes", 0)
+
+    await downloader.acquire_download_storage()
+    assert downloader._reserved_download_bytes == 49 * 1024 * 1024
+
+    with pytest.raises(OSError, match="Insufficient disk space"):
+        await downloader.acquire_download_storage()
+
+    assert downloader._reserved_download_bytes == 49 * 1024 * 1024
+
+    await downloader.release_download_storage()
+    assert downloader._reserved_download_bytes == 0
+
+
+@pytest.mark.asyncio
+async def test_disk_reservation_released_capacity_can_be_reserved_again(
+    tmp_path, monkeypatch
+):
+    usage = namedtuple("Usage", "total used free")
+    monkeypatch.setattr(settings, "downloads_dir", tmp_path)
+    monkeypatch.setattr(settings, "max_download_bytes", 32 * 1024 * 1024)
+    monkeypatch.setattr(
+        downloader.shutil,
+        "disk_usage",
+        lambda _path: usage(1_000_000_000, 800 * 1024 * 1024, 200 * 1024 * 1024),
+    )
+    monkeypatch.setattr(downloader, "_reserved_download_bytes", 0)
+
+    await asyncio.gather(
+        downloader.acquire_download_storage(),
+        downloader.acquire_download_storage(),
+    )
+    assert downloader._reserved_download_bytes == 64 * 1024 * 1024
+
+    await downloader.release_download_storage()
+    await downloader.release_download_storage()
+    assert downloader._reserved_download_bytes == 0
