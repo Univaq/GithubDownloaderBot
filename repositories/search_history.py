@@ -1,6 +1,6 @@
-import aiosqlite
+from repositories.database_connection import connect_database
 
-from config import settings
+
 
 
 async def add_search_history(user_id: int, query: str) -> None:
@@ -9,7 +9,7 @@ async def add_search_history(user_id: int, query: str) -> None:
     if not query:
         return
 
-    async with aiosqlite.connect(settings.database_path) as db:
+    async with connect_database() as db:
         await db.execute("BEGIN IMMEDIATE")
 
         await db.execute(
@@ -44,7 +44,7 @@ async def get_search_history(
     user_id: int,
     limit: int = 20,
 ) -> list[dict]:
-    async with aiosqlite.connect(settings.database_path) as db:
+    async with connect_database() as db:
         cursor = await db.execute(
             """
             SELECT id, query, created_at
