@@ -1,16 +1,26 @@
 import os
 import time
+from types import SimpleNamespace
 
 import pytest
 
-from config import settings
+import bot
 from bot import cleanup_temporary_files
 
 
-@pytest.mark.asyncio
-async def test_cleanup_removes_only_old_bot_temporary_files(tmp_path, monkeypatch):
-    monkeypatch.setattr(settings, "downloads_dir", tmp_path)
+@pytest.fixture
+def isolated_downloads_dir(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        bot,
+        "settings",
+        SimpleNamespace(downloads_dir=tmp_path),
+    )
+    return tmp_path
 
+
+@pytest.mark.asyncio
+async def test_cleanup_removes_only_old_bot_temporary_files(isolated_downloads_dir):
+    tmp_path = isolated_downloads_dir
     stale_file = tmp_path / "ghbot_stale.tmp"
     recent_file = tmp_path / "ghbot_recent.tmp"
     unrelated_file = tmp_path / "other.tmp"
@@ -18,7 +28,6 @@ async def test_cleanup_removes_only_old_bot_temporary_files(tmp_path, monkeypatc
     stale_file.write_bytes(b"stale")
     recent_file.write_bytes(b"recent")
     unrelated_file.write_bytes(b"keep")
-
     old_timestamp = time.time() - 8 * 24 * 60 * 60
     os.utime(stale_file, (old_timestamp, old_timestamp))
 
@@ -34,10 +43,9 @@ async def test_cleanup_removes_only_old_bot_temporary_files(tmp_path, monkeypatc
 
 @pytest.mark.asyncio
 async def test_startup_cleanup_removes_all_bot_temp_files_but_not_symlinks(
-    tmp_path, monkeypatch
+    isolated_downloads_dir,
 ):
-    monkeypatch.setattr(settings, "downloads_dir", tmp_path)
-
+    tmp_path = isolated_downloads_dir
     temporary_file = tmp_path / "ghbot_leftover.tmp"
     unrelated_file = tmp_path / "notes.txt"
     temporary_file.write_bytes(b"leftover")
