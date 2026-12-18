@@ -336,6 +336,8 @@ LOCAL_BOT_API_URL=http://127.0.0.1:8081
 MAX_CONCURRENT_JOBS=1
 MAX_QUEUE_SIZE=100
 MAX_DOWNLOAD_MB=49
+ACCESS_MODE=public
+ALLOWED_USER_IDS=
 ENV
   umask "$previous_umask"
   chown "${SERVICE_USER}:${SERVICE_GROUP}" "${INSTALL_DIR}/.env"
@@ -1106,7 +1108,8 @@ main_menu() {
     printf '\n  %sTOOLS & MAINTENANCE%s\n' "$C_BOLD" "$C_RESET"
     printf '  %s  7  %s Logs & Diagnostics\n' "$C_CYAN" "$C_RESET"
     printf '  %s  8  %s Telegram Local Bot API\n' "$C_CYAN" "$C_RESET"
-    printf '  %s  9  %s Uninstall / Remove\n' "$C_CYAN" "$C_RESET"
+    printf '  %s  9  %s Access Control (Public / Private)\n' "$C_CYAN" "$C_RESET"
+    printf '  %s 10  %s Uninstall / Remove\n' "$C_CYAN" "$C_RESET"
     printf '  %s  0  %s Exit\n' "$C_CYAN" "$C_RESET"
     printf '\n'
     read -r -p "  Choose an option  › " choice || break
