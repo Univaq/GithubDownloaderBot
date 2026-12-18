@@ -210,7 +210,7 @@ sudo bash -c "$(curl -fsSL https://raw.githubusercontent.com/Univaq/GithubDownlo
 
 The installer downloads the official `main` branch to `/opt/github-downloader-bot`, then opens the built-in terminal dashboard. The menu provides installation/repair, update, service status and controls, log viewing, optional Telegram Local Bot API setup, and safe or complete removal.
 
-During installation, the script installs operating-system prerequisites, checks for Python 3.12 or newer, creates a dedicated unprivileged `githubbot` account, creates a virtual environment, installs the project, asks for the Telegram token without echoing it, writes a mode-600 `.env`, and installs/enables a systemd service. Existing `.env` files are preserved.
+During installation, the script installs operating-system prerequisites, uses a system Python 3.12+ when available or provisions a managed Python 3.12 runtime automatically, creates a dedicated unprivileged `githubbot` account, creates a virtual environment, installs the project, asks for the Telegram token without echoing it, writes a mode-600 `.env`, and installs/enables a systemd service. Existing `.env` files are preserved.
 
 The management dashboard and its operational functions are embedded in the root-level `install.sh`. The older `scripts/manage.sh` file is retained for compatibility but is not launched by the one-command installer.
 
