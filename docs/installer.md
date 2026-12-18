@@ -1,62 +1,57 @@
-# Installer and service manager
+# Interactive installer and manager
 
-The repository includes `scripts/manage.sh` for installing and operating the bot on Debian/Ubuntu Linux with systemd.
+A single interactive menu is provided by `scripts/manage.sh`. It installs and manages the bot on Debian/Ubuntu Linux with systemd.
 
 ## Requirements
 
-- Debian/Ubuntu host with systemd and outbound HTTPS access.
-- Python 3.12 or newer (the installer checks the version; it does not install an unsupported Python release).
+- Debian/Ubuntu with systemd and outbound HTTPS access.
+- Python 3.12 or newer.
 - A Telegram bot token.
-- Run installation and removal commands with `sudo`.
+- Run the menu with `sudo` so it can install packages and create the system service.
 
-Run the script from the checked-out repository directory. The default installation directory is that checkout. Keep it at a stable path (preferably `/opt/github-downloader-bot`) and do not move it after installation: systemd stores absolute paths in its unit file.
+## Start the menu
 
-## Install
+Clone the production branch into a stable location, then open the menu:
 
 ```bash
-git clone --branch work/production-hardening https://github.com/Univaq/GithubDownloaderBot.git /opt/github-downloader-bot
+sudo apt-get update
+sudo apt-get install -y git
+sudo git clone --branch work/production-hardening https://github.com/Univaq/GithubDownloaderBot.git /opt/github-downloader-bot
 cd /opt/github-downloader-bot
-sudo bash scripts/manage.sh install
+sudo bash scripts/manage.sh
 ```
 
-The installer installs OS prerequisites, checks Python, creates the dedicated unprivileged `githubbot` account, creates a virtual environment, installs the project, asks for the Telegram token without echoing it, writes a mode-600 `.env`, and installs/enables a systemd service. Existing `.env` files are preserved and are not overwritten. The service runs as `githubbot`; application code and the virtual environment are root-owned, while `data/` and `downloads/` are writable by the service account.
+The menu contains:
 
-Review the generated `.env` before starting if you need non-default settings. Do not paste tokens into shell command arguments or commit `.env`.
+1. Easy installation.
+2. Service status.
+3. Start the bot.
+4. Stop the bot.
+5. Restart the bot.
+6. Log viewer (last 100 lines, custom line count, or live stream).
+7. Removal submenu (preserve data, or full destructive removal).
+0. Exit.
 
-## Commands
+During installation, the script installs OS prerequisites, checks Python, creates the dedicated unprivileged `githubbot` account, creates a virtual environment, installs the project, asks for the Telegram token without echoing it, writes a mode-600 `.env`, and installs/enables a systemd service. Existing `.env` files are preserved. The service runs as `githubbot`; application code and the virtual environment are root-owned, while `data/` and `downloads/` are writable by the service account.
 
-Run these from the checkout directory:
+Keep the checkout at its installation path after setup because systemd stores absolute paths in its unit file. The default installation path is the directory containing the script. `/opt/github-downloader-bot` is recommended.
 
-```bash
-sudo bash scripts/manage.sh status
-sudo bash scripts/manage.sh start
-sudo bash scripts/manage.sh stop
-sudo bash scripts/manage.sh restart
-sudo bash scripts/manage.sh logs          # last 100 lines
-sudo bash scripts/manage.sh logs 300      # last 300 lines
-sudo bash scripts/manage.sh logs --follow # live log stream
-```
+## Logs
 
-Logs are collected by systemd-journald. The installer does not create a second log file or perform a global journal cleanup. Journal retention is controlled by the host's journald configuration.
+Logs are collected by systemd-journald. Use option 6 in the menu to inspect recent logs or follow them live. The installer does not create a second log file or perform a global journal cleanup. Journal retention is controlled by the host's journald configuration.
 
-## Remove
+## Removal
 
-Safe removal removes the service unit, virtual environment, and application source but preserves `.env`, SQLite data, and downloaded files in the installation directory:
+Option 7 opens the removal submenu:
 
-```bash
-sudo bash scripts/manage.sh uninstall
-```
+- **Remove program, keep data:** removes the service, code, and virtual environment but preserves `.env`, SQLite data, and downloads.
+- **Remove everything:** deletes the service, code, virtual environment, `.env`, database, downloads, and installation directory. This option requires confirmation and the exact word `DELETE`.
 
-Full removal is destructive. It also deletes `.env`, the SQLite database, downloads, and the installation directory. It requires interactive confirmation and the exact word `DELETE`:
+The command never runs `journalctl --vacuum-*` because that could delete logs belonging to other services. Existing system journal entries may remain until normal journal retention removes them. Back up `data/`, `downloads/`, and `.env` before full removal if you may need them later.
 
-```bash
-sudo bash scripts/manage.sh uninstall --purge-data
-```
+## Scope
 
-The command never runs `journalctl --vacuum-*` because that would delete logs belonging to other services too. Existing system journal entries may remain until normal journal retention removes them. Back up `data/`, `downloads/`, and `.env` before a full removal if you may need them later.
-
-## Scope and limitations
-
-- The installer currently targets Debian/Ubuntu and systemd; it does not configure a firewall, domain, reverse proxy, or Telegram Local Bot API server.
-- It does not automatically upgrade the operating system's Python interpreter.
+- Debian/Ubuntu and systemd only.
+- It does not configure a firewall, domain, reverse proxy, or Telegram Local Bot API server.
+- It checks for Python 3.12+ but does not install a newer Python interpreter automatically.
 - Run one bot instance per bot token and one worker process per downloads directory.
