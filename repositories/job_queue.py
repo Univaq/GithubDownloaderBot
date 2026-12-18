@@ -3,6 +3,7 @@ from config import settings
 import aiosqlite
 
 
+MAX_QUEUED_JOBS_PER_USER = 5
 
 
 async def enqueue_selection(
@@ -43,6 +44,20 @@ async def enqueue_selection(
         if queued_count >= settings.max_queue_size:
             await db.rollback()
             return -1
+
+        cursor = await db.execute(
+            """
+            SELECT COUNT(*)
+            FROM jobs
+            WHERE user_id = ? AND status IN ('queued', 'running')
+            """,
+            (user_id,),
+        )
+        user_active_count = (await cursor.fetchone())[0]
+
+        if user_active_count >= MAX_QUEUED_JOBS_PER_USER:
+            await db.rollback()
+            return -2
 
         cursor = await db.execute(
             """
