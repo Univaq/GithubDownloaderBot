@@ -48,3 +48,30 @@ def test_env_int_rejects_value_below_minimum(monkeypatch):
 
     with pytest.raises(RuntimeError, match="must be at least 1"):
         env_int("MAX_CONCURRENT_JOBS", default=1, maximum=8)
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("123456789", frozenset({123456789})),
+        ("123456789, 987654321", frozenset({123456789, 987654321})),
+        ("123456789,123456789", frozenset({123456789})),
+        ("", frozenset()),
+    ],
+)
+def test_load_allowed_user_ids(monkeypatch, value, expected):
+    from config import load_allowed_user_ids
+
+    monkeypatch.setenv("ALLOWED_USER_IDS", value)
+
+    assert load_allowed_user_ids() == expected
+
+
+@pytest.mark.parametrize("value", ["abc", "0", "-123", "123, nope"])
+def test_load_allowed_user_ids_rejects_invalid_values(monkeypatch, value):
+    from config import load_allowed_user_ids
+
+    monkeypatch.setenv("ALLOWED_USER_IDS", value)
+
+    with pytest.raises(RuntimeError, match="ALLOWED_USER_IDS"):
+        load_allowed_user_ids()
