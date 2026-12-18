@@ -26,9 +26,6 @@ ON jobs(status, id);
 CREATE INDEX IF NOT EXISTS idx_jobs_user_created
 ON jobs(user_id, created_at);
 
-CREATE INDEX IF NOT EXISTS idx_jobs_terminal_updated
-ON jobs(status, updated_at);
-
 CREATE TABLE IF NOT EXISTS selections (
     id TEXT PRIMARY KEY,
     user_id INTEGER NOT NULL,
@@ -130,6 +127,14 @@ async def initialize_database() -> None:
                 UPDATE jobs
                 SET updated_at = CURRENT_TIMESTAMP
                 WHERE updated_at = ''
+                """
+            )
+
+            # This index depends on the migrated updated_at column.
+            await db.execute(
+                """
+                CREATE INDEX IF NOT EXISTS idx_jobs_terminal_updated
+                ON jobs(status, updated_at)
                 """
             )
 
