@@ -71,8 +71,28 @@ install_bootstrap_dependencies() {
 prepare_project() {
   if [[ -d "$INSTALL_DIR/.git" ]]; then
     say "Existing project installation found."
-    git -C "$INSTALL_DIR" remote get-url origin >/dev/null 2>&1 ||
-      fail "The existing project directory has no valid Git origin. Nothing was changed."
+    local_git() { git -c "safe.directory=$INSTALL_DIR" -C "$INSTALL_DIR" "$@"; }
+    local_git remote get-url origin >/dev/null 2>&1 ||
+      fail "The existing project directory has no valid Git origin."
+    if [[ -n "$(local_git status --porcelain)" ]]; then
+      fail "Local project changes were detected. The installer will not overwrite them. Back up or commit those changes, then retry."
+    fi
+
+    say "Synchronizing the existing checkout with the official main branch..."
+    local_git fetch --prune origin "$REPO_BRANCH"
+    local current_branch
+    current_branch="$(local_git branch --show-current)"
+    if [[ "$current_branch" != "$REPO_BRANCH" ]] ||
+      ! local_git merge-base --is-ancestor HEAD "origin/$REPO_BRANCH"; then
+      local backup_branch="backup/pre-installer-$(date +%Y%m%d%H%M%S)"
+      if [[ -n "$current_branch" ]]; then
+        local_git branch "$backup_branch" "$current_branch"
+        warn "Previous branch saved locally as $backup_branch."
+      fi
+      local_git checkout -B "$REPO_BRANCH" "origin/$REPO_BRANCH"
+    else
+      local_git merge --ff-only "origin/$REPO_BRANCH"
+    fi
     return
   fi
 
@@ -200,9 +220,9 @@ install_managed_python() {
     return 1
   fi
   install -d -m 755 "$UV_PYTHON_DIR"
+  touch "$UV_PYTHON_MARKER"
   log "Downloading and installing Python 3.12 automatically..."
   UV_PYTHON_INSTALL_DIR="$UV_PYTHON_DIR" uv python install 3.12
-  touch "$UV_PYTHON_MARKER"
   chmod -R a+rX "$UV_PYTHON_DIR"
   PYTHON_BIN="$(UV_PYTHON_INSTALL_DIR="$UV_PYTHON_DIR" uv python find 3.12)"
   [[ -x "$PYTHON_BIN" ]] || {
