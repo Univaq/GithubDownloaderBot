@@ -1,8 +1,9 @@
-"""Compatibility facade for legacy persistence imports.
+"""Deprecated compatibility facade for legacy persistence imports.
 
-New code should import focused persistence modules directly. Existing handlers
-and workers can continue importing from repositories.jobs during migration.
+New production code must import focused repositories or application services.
+This module is retained for older integrations and migration tests only.
 """
+
 from repositories.database import SCHEMA, initialize_database
 from repositories.selections import create_selection, get_selection
 from repositories.job_queue import (
