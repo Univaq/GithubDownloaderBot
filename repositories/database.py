@@ -1,8 +1,7 @@
-import secrets
+from repositories.database_connection import connect_database
 
-import aiosqlite
 
-from config import settings
+
 
 
 SCHEMA = """
@@ -79,7 +78,8 @@ ON favorites(user_id, created_at);
 
 
 async def initialize_database() -> None:
-    async with aiosqlite.connect(settings.database_path) as db:
+    async with connect_database() as db:
+        await db.execute("PRAGMA journal_mode = WAL")
         await db.executescript(SCHEMA)
 
         cursor = await db.execute("PRAGMA table_info(jobs)")
