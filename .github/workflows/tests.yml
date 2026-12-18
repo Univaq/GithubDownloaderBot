@@ -1,6 +1,9 @@
 name: Tests
 
 on:
+  push:
+    branches:
+      - "work/**"
   workflow_dispatch:
 
 concurrency:
