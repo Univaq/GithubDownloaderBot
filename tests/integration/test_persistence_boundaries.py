@@ -110,7 +110,7 @@ async def test_search_history_keeps_only_latest_twenty_per_user(isolated_databas
 
 
 @pytest.mark.asyncio
-async def test_database_startup_marks_interrupted_running_jobs_failed(
+async def test_database_startup_requeues_interrupted_pre_delivery_jobs(
     isolated_database,
 ):
     import aiosqlite
@@ -136,5 +136,5 @@ async def test_database_startup_marks_interrupted_running_jobs_failed(
         )
         status, error = await cursor.fetchone()
 
-    assert status == "failed"
-    assert error == "Interrupted by process restart"
+    assert status == "queued"
+    assert error is None
