@@ -1,6 +1,6 @@
-import aiosqlite
+from repositories.database_connection import connect_database
 
-from config import settings
+
 
 
 MAX_FAVORITES_PER_USER = 20
@@ -12,7 +12,7 @@ async def add_favorite(user_id: int, repo_full_name: str) -> str:
     if not repo_full_name or repo_full_name.count("/") != 1:
         return "invalid"
 
-    async with aiosqlite.connect(settings.database_path) as db:
+    async with connect_database() as db:
         await db.execute("BEGIN IMMEDIATE")
 
         cursor = await db.execute(
@@ -50,7 +50,7 @@ async def add_favorite(user_id: int, repo_full_name: str) -> str:
 
 
 async def is_favorite(user_id: int, repo_full_name: str) -> bool:
-    async with aiosqlite.connect(settings.database_path) as db:
+    async with connect_database() as db:
         cursor = await db.execute(
             """
             SELECT 1
@@ -63,7 +63,7 @@ async def is_favorite(user_id: int, repo_full_name: str) -> bool:
 
 
 async def remove_favorite(user_id: int, repo_full_name: str) -> bool:
-    async with aiosqlite.connect(settings.database_path) as db:
+    async with connect_database() as db:
         cursor = await db.execute(
             """
             DELETE FROM favorites
@@ -76,7 +76,7 @@ async def remove_favorite(user_id: int, repo_full_name: str) -> bool:
 
 
 async def get_favorites(user_id: int) -> list[str]:
-    async with aiosqlite.connect(settings.database_path) as db:
+    async with connect_database() as db:
         cursor = await db.execute(
             """
             SELECT repo_full_name
