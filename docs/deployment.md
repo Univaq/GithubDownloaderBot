@@ -15,6 +15,7 @@ Example (adjust account and paths to your host):
 ```bash
 sudo useradd --system --create-home --home-dir /opt/github-downloader-bot --shell /usr/sbin/nologin githubbot
 sudo chown -R githubbot:githubbot /opt/github-downloader-bot
+sudo -u githubbot mkdir -p /opt/github-downloader-bot/data /opt/github-downloader-bot/downloads
 cd /opt/github-downloader-bot
 sudo -u githubbot python3.12 -m venv .venv
 sudo -u githubbot .venv/bin/python -m pip install --upgrade pip
