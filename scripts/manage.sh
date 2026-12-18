@@ -4,15 +4,15 @@ set -Eeuo pipefail
 SERVICE_NAME="github-downloader-bot"
 SERVICE_USER="githubbot"
 SERVICE_GROUP="githubbot"
-SCRIPT_DIR="$(cd -- "$(dirname -- "\${BASH_SOURCE[0]}")" && pwd -P)"
-SOURCE_DIR="$(cd -- "\${SCRIPT_DIR}/.." && pwd -P)"
-INSTALL_DIR="$(realpath -m -- "\${INSTALL_DIR:-\${SOURCE_DIR}}")"
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+SOURCE_DIR="$(cd -- "${SCRIPT_DIR}/.." && pwd -P)"
+INSTALL_DIR="$(realpath -m -- "${INSTALL_DIR:-${SOURCE_DIR}}")"
 LOG_TAG="[github-bot]"
 
-log()  { printf '\\n%s %s\\n' "$LOG_TAG" "$*"; }
-warn() { printf '\\n%s هشدار: %s\\n' "$LOG_TAG" "$*" >&2; }
-die()  { printf '\\n%s خطا: %s\\n' "$LOG_TAG" "$*" >&2; }
-pause() { printf '\\nبرای بازگشت Enter بزنید...'; read -r _ || true; }
+log()  { printf '\n%s %s\n' "$LOG_TAG" "$*"; }
+warn() { printf '\n%s هشدار: %s\n' "$LOG_TAG" "$*" >&2; }
+die()  { printf '\n%s خطا: %s\n' "$LOG_TAG" "$*" >&2; }
+pause() { printf '\nبرای بازگشت Enter بزنید...'; read -r _ || true; }
 need_root() {
   if [[ "$EUID" -ne 0 ]]; then
     die "برای این عملیات اسکریپت را با sudo اجرا کنید: sudo bash scripts/manage.sh"
@@ -22,7 +22,7 @@ need_root() {
 confirm() {
   local answer
   read -r -p "$1 [y/N]: " answer
-  [[ "\${answer,,}" == "y" || "\${answer,,}" == "yes" ]]
+  [[ "${answer,,}" == "y" || "${answer,,}" == "yes" ]]
 }
 safe_install_path() {
   local path="$INSTALL_DIR"
@@ -34,7 +34,7 @@ safe_install_path() {
   INSTALL_DIR="$path"
 }
 service_installed() {
-  [[ -f "/etc/systemd/system/\${SERVICE_NAME}.service" ]] || systemctl list-unit-files "\${SERVICE_NAME}.service" --no-legend 2>/dev/null | grep -q "\${SERVICE_NAME}.service"
+  [[ -f "/etc/systemd/system/${SERVICE_NAME}.service" ]] || systemctl list-unit-files "${SERVICE_NAME}.service" --no-legend 2>/dev/null | grep -q "${SERVICE_NAME}.service"
 }
 
 install_packages() {
@@ -57,7 +57,7 @@ select_python() {
   return 1
 }
 write_service() {
-  cat >"/etc/systemd/system/\${SERVICE_NAME}.service" <<UNIT
+  cat >"/etc/systemd/system/${SERVICE_NAME}.service" <<UNIT
 [Unit]
 Description=GitHub Downloader Telegram Bot
 Wants=network-online.target
@@ -65,11 +65,11 @@ After=network-online.target
 
 [Service]
 Type=simple
-User=\${SERVICE_USER}
-Group=\${SERVICE_GROUP}
-WorkingDirectory=\${INSTALL_DIR}
-EnvironmentFile=\${INSTALL_DIR}/.env
-ExecStart=\${INSTALL_DIR}/.venv/bin/python \${INSTALL_DIR}/bot.py
+User=${SERVICE_USER}
+Group=${SERVICE_GROUP}
+WorkingDirectory=${INSTALL_DIR}
+EnvironmentFile=${INSTALL_DIR}/.env
+ExecStart=${INSTALL_DIR}/.venv/bin/python ${INSTALL_DIR}/bot.py
 Restart=on-failure
 RestartSec=5
 TimeoutStopSec=310
@@ -78,27 +78,27 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=full
 ProtectHome=true
-ReadWritePaths=\${INSTALL_DIR}/data \${INSTALL_DIR}/downloads
+ReadWritePaths=${INSTALL_DIR}/data ${INSTALL_DIR}/downloads
 
 [Install]
 WantedBy=multi-user.target
 UNIT
-  chmod 644 "/etc/systemd/system/\${SERVICE_NAME}.service"
+  chmod 644 "/etc/systemd/system/${SERVICE_NAME}.service"
 }
 configure_env() {
   local token github_token
-  if [[ -f "\${INSTALL_DIR}/.env" ]]; then
+  if [[ -f "${INSTALL_DIR}/.env" ]]; then
     log "فایل .env موجود است؛ تنظیمات قبلی حفظ می‌شود."
-    chmod 600 "\${INSTALL_DIR}/.env"
-    chown "\${SERVICE_USER}:\${SERVICE_GROUP}" "\${INSTALL_DIR}/.env"
+    chmod 600 "${INSTALL_DIR}/.env"
+    chown "${SERVICE_USER}:${SERVICE_GROUP}" "${INSTALL_DIR}/.env"
     return 0
   fi
-  printf '\\nتوکن ربات تلگرام را وارد کنید (ورودی مخفی است).\\n'
-  read -r -s -p "BOT_TOKEN: " token; printf '\\n'
+  printf '\nتوکن ربات تلگرام را وارد کنید (ورودی مخفی است).\n'
+  read -r -s -p "BOT_TOKEN: " token; printf '\n'
   [[ -n "$token" ]] || { die "توکن تلگرام نمی‌تواند خالی باشد."; return 1; }
-  read -r -s -p "GitHub token (اختیاری؛ برای رد شدن Enter): " github_token; printf '\\n'
+  read -r -s -p "GitHub token (اختیاری؛ برای رد شدن Enter): " github_token; printf '\n'
   umask 077
-  cat >"\${INSTALL_DIR}/.env" <<ENV
+  cat >"${INSTALL_DIR}/.env" <<ENV
 BOT_TOKEN=$token
 GITHUB_TOKEN=$github_token
 USE_LOCAL_BOT_API=false
@@ -107,15 +107,15 @@ MAX_CONCURRENT_JOBS=1
 MAX_QUEUE_SIZE=100
 MAX_DOWNLOAD_MB=49
 ENV
-  chown "\${SERVICE_USER}:\${SERVICE_GROUP}" "\${INSTALL_DIR}/.env"
-  chmod 600 "\${INSTALL_DIR}/.env"
+  chown "${SERVICE_USER}:${SERVICE_GROUP}" "${INSTALL_DIR}/.env"
+  chmod 600 "${INSTALL_DIR}/.env"
   unset token github_token
 }
 install_app() {
   need_root || return 1
   safe_install_path || return 1
   [[ "$INSTALL_DIR" == "$SOURCE_DIR" ]] || { die "اسکریپت باید از داخل پوشه checkout اجرا شود."; return 1; }
-  [[ -f "\${SOURCE_DIR}/bot.py" && -f "\${SOURCE_DIR}/pyproject.toml" ]] || { die "فایل‌های پروژه پیدا نشدند."; return 1; }
+  [[ -f "${SOURCE_DIR}/bot.py" && -f "${SOURCE_DIR}/pyproject.toml" ]] || { die "فایل‌های پروژه پیدا نشدند."; return 1; }
   install_packages || return 1
   select_python || return 1
 
@@ -128,15 +128,15 @@ install_app() {
   configure_env || return 1
 
   log "آماده‌سازی محیط Python و نصب برنامه..."
-  [[ -x "\${INSTALL_DIR}/.venv/bin/python" ]] || "$PYTHON_BIN" -m venv "\${INSTALL_DIR}/.venv"
-  "\${INSTALL_DIR}/.venv/bin/python" -m pip install --upgrade pip
-  "\${INSTALL_DIR}/.venv/bin/python" -m pip install -e "$INSTALL_DIR"
+  [[ -x "${INSTALL_DIR}/.venv/bin/python" ]] || "$PYTHON_BIN" -m venv "${INSTALL_DIR}/.venv"
+  "${INSTALL_DIR}/.venv/bin/python" -m pip install --upgrade pip
+  "${INSTALL_DIR}/.venv/bin/python" -m pip install -e "$INSTALL_DIR"
 
   chown -R root:"$SERVICE_GROUP" "$INSTALL_DIR"
-  chown "\${SERVICE_USER}:\${SERVICE_GROUP}" "\${INSTALL_DIR}/.env"
-  chown -R "\${SERVICE_USER}:\${SERVICE_GROUP}" "\${INSTALL_DIR}/data" "\${INSTALL_DIR}/downloads"
-  chmod 750 "$INSTALL_DIR" "\${INSTALL_DIR}/data" "\${INSTALL_DIR}/downloads"
-  chmod 600 "\${INSTALL_DIR}/.env"
+  chown "${SERVICE_USER}:${SERVICE_GROUP}" "${INSTALL_DIR}/.env"
+  chown -R "${SERVICE_USER}:${SERVICE_GROUP}" "${INSTALL_DIR}/data" "${INSTALL_DIR}/downloads"
+  chmod 750 "$INSTALL_DIR" "${INSTALL_DIR}/data" "${INSTALL_DIR}/downloads"
+  chmod 600 "${INSTALL_DIR}/.env"
 
   write_service
   systemctl daemon-reload
@@ -171,8 +171,8 @@ logs_menu() {
   local choice lines
   while true; do
     clear 2>/dev/null || true
-    printf '%s\\n' "========== مدیریت لاگ =========="
-    printf '%s\\n' "1) نمایش 100 خط آخر" "2) نمایش تعداد دلخواه" "3) نمایش زنده لاگ‌ها" "0) بازگشت"
+    printf '%s\n' "========== مدیریت لاگ =========="
+    printf '%s\n' "1) نمایش 100 خط آخر" "2) نمایش تعداد دلخواه" "3) نمایش زنده لاگ‌ها" "0) بازگشت"
     read -r -p "انتخاب شما: " choice || return
     case "$choice" in
       1) journalctl -u "$SERVICE_NAME" -n 100 --no-pager || true; pause ;;
@@ -181,7 +181,7 @@ logs_menu() {
         if [[ "$lines" =~ ^[1-9][0-9]*$ ]]; then journalctl -u "$SERVICE_NAME" -n "$lines" --no-pager || true
         else warn "عدد واردشده معتبر نیست."; fi
         pause ;;
-      3) printf 'برای خروج از نمایش زنده Ctrl+C بزنید.\\n'; journalctl -u "$SERVICE_NAME" -f ;;
+      3) printf 'برای خروج از نمایش زنده Ctrl+C بزنید.\n'; journalctl -u "$SERVICE_NAME" -f ;;
       0) return ;;
       *) warn "گزینه نامعتبر است."; pause ;;
     esac
@@ -202,13 +202,13 @@ uninstall_app() {
   fi
 
   systemctl disable --now "$SERVICE_NAME" 2>/dev/null || true
-  rm -f "/etc/systemd/system/\${SERVICE_NAME}.service"
+  rm -f "/etc/systemd/system/${SERVICE_NAME}.service"
   systemctl daemon-reload
   systemctl reset-failed "$SERVICE_NAME" 2>/dev/null || true
-  rm -rf -- "\${INSTALL_DIR}/.venv"
+  rm -rf -- "${INSTALL_DIR}/.venv"
 
   if [[ "$mode" == "full" ]]; then
-    rm -rf -- "\${INSTALL_DIR}"
+    rm -rf -- "${INSTALL_DIR}"
   else
     if [[ -d "$INSTALL_DIR" ]]; then
       find "$INSTALL_DIR" -mindepth 1 -maxdepth 1 ! -name data ! -name downloads ! -name .env -exec rm -rf -- {} +
@@ -221,8 +221,8 @@ uninstall_app() {
 uninstall_menu() {
   local choice
   clear 2>/dev/null || true
-  printf '%s\\n' "========== حذف ربات =========="
-  printf '%s\\n' "1) حذف برنامه با حفظ دیتابیس، دانلودها و تنظیمات" "2) حذف کامل همه فایل‌ها و اطلاعات" "0) بازگشت"
+  printf '%s\n' "========== حذف ربات =========="
+  printf '%s\n' "1) حذف برنامه با حفظ دیتابیس، دانلودها و تنظیمات" "2) حذف کامل همه فایل‌ها و اطلاعات" "0) بازگشت"
   read -r -p "انتخاب شما: " choice || return
   case "$choice" in
     1) uninstall_app safe ;;
@@ -235,11 +235,11 @@ main_menu() {
   local choice
   while true; do
     clear 2>/dev/null || true
-    printf '%s\\n' "============================================"
-    printf '%s\\n' "       مدیریت GitHub Downloader Bot"
-    printf '%s\\n' "============================================"
-    printf 'مسیر پروژه: %s\\n\\n' "$INSTALL_DIR"
-    printf '%s\\n' \
+    printf '%s\n' "============================================"
+    printf '%s\n' "       مدیریت GitHub Downloader Bot"
+    printf '%s\n' "============================================"
+    printf 'مسیر پروژه: %s\n\n' "$INSTALL_DIR"
+    printf '%s\n' \
       "1) نصب آسان ربات" \
       "2) وضعیت سرویس" \
       "3) اجرای ربات" \
@@ -248,7 +248,7 @@ main_menu() {
       "6) مدیریت و مشاهده لاگ‌ها" \
       "7) حذف ربات" \
       "0) خروج"
-    printf '\\n'
+    printf '\n'
     read -r -p "شماره گزینه را وارد کنید: " choice || break
     case "$choice" in
       1) install_app; pause ;;
@@ -258,7 +258,7 @@ main_menu() {
       5) restart_service; pause ;;
       6) logs_menu ;;
       7) uninstall_menu; pause ;;
-      0) printf 'خروج از برنامه.\\n'; break ;;
+      0) printf 'خروج از برنامه.\n'; break ;;
       *) warn "گزینه نامعتبر است."; pause ;;
     esac
   done
