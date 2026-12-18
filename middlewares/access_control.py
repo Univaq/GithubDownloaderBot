@@ -9,9 +9,8 @@ from config import settings
 
 
 class AccessControlMiddleware(BaseMiddleware):
-    """Enforce access policy and protect handlers from per-user/global overload."""
+    """Reject unauthorized users silently and throttle accepted users."""
 
-    # A short burst is allowed, but sustained traffic is capped at ~30 updates/minute.
     _BURST_CAPACITY = 8.0
     _REFILL_PER_SECOND = 0.5
     _WARNING_COOLDOWN = 10.0
@@ -63,9 +62,10 @@ class AccessControlMiddleware(BaseMiddleware):
             if isinstance(event, CallbackQuery):
                 await event.answer("Too many requests. Please slow down.")
             elif isinstance(event, Message):
-                await event.answer("⏳ You’re sending requests too quickly. Please wait a moment.")
+                await event.answer(
+                    "⏳ You’re sending requests too quickly. Please wait a moment."
+                )
         except Exception:
-            # A rate-limit response is best-effort; never let it break polling.
             return
 
     async def __call__(
@@ -77,33 +77,32 @@ class AccessControlMiddleware(BaseMiddleware):
         user = getattr(event, "from_user", None)
         user_id = getattr(user, "id", None)
 
+        # Enforce private access BEFORE rate limiting or any Telegram API call.
+        # Unauthorized users are ignored silently: no /start handler, no reply,
+        # no callback acknowledgement, and no per-user state allocation.
+        if settings.access_mode == "private":
+            if user_id is None or user_id not in settings.allowed_user_ids:
+                return None
+
         if user_id is not None:
             allowed, should_notify = await self._consume(user_id)
             if not allowed:
                 if should_notify:
                     await self._notify_limited(event)
                 elif isinstance(event, CallbackQuery):
-                    # Always acknowledge callback queries to stop Telegram's spinner.
-                    await event.answer()
-                return None
-
-        if settings.access_mode == "private":
-            if user_id not in settings.allowed_user_ids:
-                if isinstance(event, CallbackQuery):
-                    await event.answer(
-                        "This bot is private. Ask the administrator for access.",
-                        show_alert=True,
-                    )
-                elif isinstance(event, Message):
-                    await event.answer(
-                        "🔒 This bot is private. Ask the administrator to grant you access."
-                    )
+                    try:
+                        await event.answer()
+                    except Exception:
+                        pass
                 return None
 
         acquired = False
         try:
             try:
-                await asyncio.wait_for(self._global_slots.acquire(), timeout=0.5)
+                await asyncio.wait_for(
+                    self._global_slots.acquire(),
+                    timeout=0.5,
+                )
                 acquired = True
             except asyncio.TimeoutError:
                 if isinstance(event, CallbackQuery):
