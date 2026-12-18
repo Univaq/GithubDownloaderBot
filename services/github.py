@@ -15,6 +15,25 @@ from config import settings
 
 logger = logging.getLogger(__name__)
 
+
+def _non_empty_string(value) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
+def _optional_string(value) -> str | None:
+    return value if isinstance(value, str) else None
+
+
+def _non_negative_int(value, default: int = 0) -> int:
+    if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+        return value
+    return default
+
+
+def _boolean(value, default: bool = False) -> bool:
+    return value if isinstance(value, bool) else default
+
+
 GITHUB_API = "https://api.github.com"
 MAX_API_ATTEMPTS = 3
 API_RETRYABLE_STATUSES = {408, 500, 502, 503, 504}
@@ -302,18 +321,22 @@ class GitHubService:
                 full_name = item.get("full_name")
                 html_url = item.get("html_url")
 
-                if not full_name or not html_url:
+                if not _non_empty_string(full_name) or not _non_empty_string(html_url):
                     continue
 
                 repositories.append(
                     {
                         "full_name": full_name,
-                        "description": item.get("description"),
+                        "description": _optional_string(item.get("description")),
                         "html_url": html_url,
-                        "default_branch": item.get("default_branch") or "main",
-                        "stars": item.get("stargazers_count", 0),
-                        "language": item.get("language"),
-                        "private": item.get("private", False),
+                        "default_branch": (
+                            item["default_branch"]
+                            if _non_empty_string(item.get("default_branch"))
+                            else "main"
+                        ),
+                        "stars": _non_negative_int(item.get("stargazers_count")),
+                        "language": _optional_string(item.get("language")),
+                        "private": _boolean(item.get("private")),
                     }
                 )
 
@@ -341,41 +364,41 @@ class GitHubService:
         if not isinstance(data, dict):
             raise GitHubError("Invalid repository response.")
 
-        try:
-            license_data = data.get("license")
+        full_name = data.get("full_name")
+        html_url = data.get("html_url")
+        if not _non_empty_string(full_name) or not _non_empty_string(html_url):
+            raise GitHubError("Repository response is missing valid required fields.")
 
-            if isinstance(license_data, dict):
-                license_name = (
-                    license_data.get("spdx_id")
-                    or license_data.get("name")
-                )
-            else:
-                license_name = None
+        license_data = data.get("license")
+        license_name = None
+        if isinstance(license_data, dict):
+            license_name = _optional_string(license_data.get("spdx_id"))
+            if not license_name:
+                license_name = _optional_string(license_data.get("name"))
 
-            return {
-                "full_name": data["full_name"],
-                "description": data.get("description"),
-                "html_url": data["html_url"],
-                "default_branch": data.get("default_branch") or "main",
-                "stars": data.get("stargazers_count", 0),
-                "forks": data.get("forks_count", 0),
-                "open_issues": data.get("open_issues_count", 0),
-                "watchers": data.get("subscribers_count", 0),
-                "language": data.get("language"),
-                "license": license_name,
-                "created_at": data.get("created_at"),
-                "updated_at": data.get("updated_at"),
-                "pushed_at": data.get("pushed_at"),
-                "private": data.get("private", False),
-                "archived": data.get("archived", False),
-                "fork": data.get("fork", False),
-                "size": data.get("size", 0),
-            }
-
-        except KeyError as exc:
-            raise GitHubError(
-                "Repository response is missing required fields."
-            ) from exc
+        return {
+            "full_name": full_name,
+            "description": _optional_string(data.get("description")),
+            "html_url": html_url,
+            "default_branch": (
+                data["default_branch"]
+                if _non_empty_string(data.get("default_branch"))
+                else "main"
+            ),
+            "stars": _non_negative_int(data.get("stargazers_count")),
+            "forks": _non_negative_int(data.get("forks_count")),
+            "open_issues": _non_negative_int(data.get("open_issues_count")),
+            "watchers": _non_negative_int(data.get("subscribers_count")),
+            "language": _optional_string(data.get("language")),
+            "license": license_name,
+            "created_at": _optional_string(data.get("created_at")),
+            "updated_at": _optional_string(data.get("updated_at")),
+            "pushed_at": _optional_string(data.get("pushed_at")),
+            "private": _boolean(data.get("private")),
+            "archived": _boolean(data.get("archived")),
+            "fork": _boolean(data.get("fork")),
+            "size": _non_negative_int(data.get("size")),
+        }
 
     async def get_repository_from_url(self, url: str) -> dict:
         parsed = self.parse_repository_url(url)
@@ -425,7 +448,7 @@ class GitHubService:
 
                 tag_name = item.get("tag_name")
 
-                if not tag_name:
+                if not _non_empty_string(tag_name):
                     continue
 
                 assets = []
@@ -441,26 +464,30 @@ class GitHubService:
                     name = asset.get("name")
                     download_url = asset.get("browser_download_url")
 
-                    if not name or not download_url:
+                    if not _non_empty_string(name) or not _non_empty_string(download_url):
                         continue
 
                     assets.append(
                         {
                             "name": name,
-                            "size": asset.get("size", 0),
+                            "size": _non_negative_int(asset.get("size")),
                             "download_url": download_url,
-                            "content_type": asset.get("content_type"),
+                            "content_type": _optional_string(asset.get("content_type")),
                         }
                     )
 
                 releases.append(
                     {
                         "tag_name": tag_name,
-                        "name": item.get("name") or tag_name,
-                        "draft": item.get("draft", False),
-                        "prerelease": item.get("prerelease", False),
-                        "published_at": item.get("published_at"),
-                        "html_url": item.get("html_url"),
+                        "name": (
+                            item["name"]
+                            if _non_empty_string(item.get("name"))
+                            else tag_name
+                        ),
+                        "draft": _boolean(item.get("draft")),
+                        "prerelease": _boolean(item.get("prerelease")),
+                        "published_at": _optional_string(item.get("published_at")),
+                        "html_url": _optional_string(item.get("html_url")),
                         "assets": assets,
                     }
                 )
