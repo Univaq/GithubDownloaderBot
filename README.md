@@ -163,7 +163,9 @@ The application reads configuration from a `.env` file in the repository root or
 | `LOCAL_BOT_API_URL` | No | `http://127.0.0.1:8081` | Base URL of the Local Bot API server. |
 | `MAX_CONCURRENT_JOBS` | No | `1` | Concurrent download workers; accepted range is 1–8. |
 | `MAX_QUEUE_SIZE` | No | `100` | Maximum number of queued jobs globally. |
-| `MAX_DOWNLOAD_MB` | No | `49` | Maximum size reserved for an individual download, in MiB. |\n| `ACCESS_MODE` | No | `public` | Set to `private` to allow only Telegram IDs listed in `ALLOWED_USER_IDS`. |\n| `ALLOWED_USER_IDS` | No | Empty | Comma-separated positive Telegram user IDs allowed when private mode is enabled. |
+| `MAX_DOWNLOAD_MB` | No | `49` | Maximum size reserved for an individual download, in MiB. |
+| `ACCESS_MODE` | No | `public` | Set to `private` to allow only Telegram IDs listed in `ALLOWED_USER_IDS`. |
+| `ALLOWED_USER_IDS` | No | Empty | Comma-separated positive Telegram user IDs allowed when private mode is enabled. |
 
 Example:
 
@@ -183,7 +185,8 @@ Important configuration notes:
 - `GITHUB_TOKEN` is optional. Keep the token's permissions as limited as practical.
 - `MAX_CONCURRENT_JOBS` accepts values from 1 through 8. Increasing it also increases simultaneous network, memory, disk, and Telegram upload activity. Start with 1.
 - `MAX_QUEUE_SIZE` must be a positive integer.
-- `MAX_DOWNLOAD_MB` must be a positive integer and must respect the upload limit applicable to the Telegram API endpoint you use.\n- In `private` mode, only numeric Telegram user IDs listed in `ALLOWED_USER_IDS` can use the bot. Include the administrator's own ID or you may lock yourself out. Unauthorized updates are silently ignored by the application.
+- `MAX_DOWNLOAD_MB` must be a positive integer and must respect the upload limit applicable to the Telegram API endpoint you use.
+- In `private` mode, only numeric Telegram user IDs listed in `ALLOWED_USER_IDS` can use the bot. Include the administrator's own ID or you may lock yourself out. Unauthorized updates are silently ignored by the application.
 - The SQLite database is stored at `data/jobs.db`; temporary downloads are stored in `downloads/`.
 - Never commit `.env`, tokens, database files, or downloaded content. Restrict the permissions on `.env` (for example, `chmod 600 .env` on Linux).
 
