@@ -5,9 +5,9 @@ import os
 import random
 import shutil
 import tempfile
+from collections.abc import Awaitable, Callable
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
-from collections.abc import Awaitable, Callable
 from pathlib import Path
 from urllib.parse import urljoin, urlparse
 
@@ -31,7 +31,7 @@ CHUNK_SIZE = 64 * 1024
 MAX_DOWNLOAD_ATTEMPTS = 3
 RETRY_DELAY_SECONDS = 2.0
 MAX_RETRY_AFTER_SECONDS = 30.0
-RETRYABLE_HTTP_STATUSES = {429, 500, 502, 503, 504}
+RETRYABLE_HTTP_STATUSES = {408, 429, 500, 502, 503, 504}
 DISK_SAFETY_MARGIN_BYTES = 64 * 1024 * 1024
 
 _disk_budget_condition = asyncio.Condition()
