@@ -498,6 +498,34 @@ LOCAL_API_ENV_FILE="$LOCAL_API_ENV_DIR/telegram-api.env"
 UV_PYTHON_DIR="/opt/github-downloader-bot-python"
 UV_PYTHON_MARKER="$UV_PYTHON_DIR/.managed-by-github-downloader-bot"
 
+CLI_COMMAND_PATH="/usr/local/bin/github-bot"
+CLI_COMMAND_MARKER="# managed-by-github-downloader-bot"
+
+install_cli_command() {
+  [[ "$EUID" -eq 0 ]] || return 0
+
+  if [[ -e "$CLI_COMMAND_PATH" ]] &&
+    ! grep -Fq "$CLI_COMMAND_MARKER" "$CLI_COMMAND_PATH" 2>/dev/null; then
+    warn "$CLI_COMMAND_PATH already exists and is not managed by this installer. It will not be overwritten."
+    return 0
+  fi
+
+  cat >"$CLI_COMMAND_PATH" <<'WRAPPER'
+#!/usr/bin/env bash
+# managed-by-github-downloader-bot
+exec bash /opt/github-downloader-bot/install.sh --menu "$@"
+WRAPPER
+  chmod 755 "$CLI_COMMAND_PATH"
+  ok "Terminal command installed: github-bot"
+}
+
+remove_cli_command() {
+  if [[ -f "$CLI_COMMAND_PATH" ]] &&
+    grep -Fq "$CLI_COMMAND_MARKER" "$CLI_COMMAND_PATH"; then
+    rm -f "$CLI_COMMAND_PATH"
+  fi
+}
+
 local_api_enabled() {
   grep -Eiq '^[[:space:]]*USE_LOCAL_BOT_API[[:space:]]*=[[:space:]]*(true|1|yes|on)[[:space:]]*$' "$INSTALL_DIR/.env" 2>/dev/null
 }
@@ -854,6 +882,7 @@ uninstall_app() {
   fi
 
   systemctl disable --now "$SERVICE_NAME" 2>/dev/null || true
+  remove_cli_command
   rm -f "/etc/systemd/system/${SERVICE_NAME}.service"
   systemctl daemon-reload
   systemctl reset-failed "$SERVICE_NAME" 2>/dev/null || true
@@ -968,6 +997,7 @@ main_menu() {
 
 if [[ "${1:-}" == "--menu" ]]; then
   trap - ERR
+  install_cli_command
   main_menu
 else
   main "$@"
