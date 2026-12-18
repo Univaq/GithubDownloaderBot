@@ -521,7 +521,10 @@ class GitHubService:
             if item.get("type") != "file":
                 continue
 
-            name = item.get("name", "")
+            name = item.get("name")
+            if not isinstance(name, str) or not name:
+                continue
+
             lower_name = name.lower()
 
             if not lower_name.startswith("readme"):
@@ -534,12 +537,25 @@ class GitHubService:
                     for extension in supported_extensions
                 )
             ):
+                file_path = item.get("path", name)
+                download_url = item.get("download_url")
+                html_url = item.get("html_url")
+
+                # Ignore malformed entries rather than allowing unexpected
+                # API field types to break the entire README listing.
+                if not isinstance(file_path, str) or not file_path:
+                    continue
+                if download_url is not None and not isinstance(download_url, str):
+                    continue
+                if html_url is not None and not isinstance(html_url, str):
+                    continue
+
                 readme_files.append(
                     {
                         "name": name,
-                        "path": item.get("path", name),
-                        "download_url": item.get("download_url"),
-                        "html_url": item.get("html_url"),
+                        "path": file_path,
+                        "download_url": download_url,
+                        "html_url": html_url,
                     }
                 )
 
@@ -579,7 +595,9 @@ class GitHubService:
         content = data.get("content")
         encoding = data.get("encoding")
 
-        if content and encoding == "base64":
+        if encoding == "base64":
+            if not isinstance(content, str):
+                raise GitHubError("Invalid README content encoding response.")
             try:
                 # Reject oversized content before allocating the decoded copy.
                 max_encoded_size = ((MAX_README_BYTES + 2) // 3) * 4
@@ -601,6 +619,9 @@ class GitHubService:
                 ) from exc
 
         download_url = data.get("download_url")
+
+        if download_url is not None and not isinstance(download_url, str):
+            raise GitHubError("Invalid README download URL.")
 
         if not download_url:
             raise GitHubError(
