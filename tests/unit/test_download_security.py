@@ -33,7 +33,7 @@ def test_untrusted_download_urls_are_rejected(url):
 
 
 def test_download_filename_removes_paths_and_control_characters():
-    assert safe_download_filename("../../folder\\\r\\nmalware.zip") == "malware.zip"
+    assert safe_download_filename("../../folder/\r\nmalware.zip") == "malware.zip"
 
 
 def test_download_filename_falls_back_for_empty_names():
