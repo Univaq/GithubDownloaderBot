@@ -353,6 +353,25 @@ async def process_download_job(bot: Bot, job: dict) -> None:
             logger.exception("Could not send post-download action buttons")
 
     finally:
+        # Release local disk resources before making best-effort Telegram
+        # cleanup requests. Remote API latency must not hold disk capacity.
+        try:
+            if path is not None:
+                try:
+                    await delete_temp_file(path)
+                except Exception:
+                    logger.exception(
+                        "Could not delete temporary download file"
+                    )
+        finally:
+            if storage_reserved:
+                try:
+                    await release_download_storage()
+                except Exception:
+                    logger.exception(
+                        "Could not release download disk reservation"
+                    )
+
         if progress_message is not None:
             try:
                 await progress_message.delete()
@@ -379,20 +398,6 @@ async def process_download_job(bot: Bot, job: dict) -> None:
                     "Could not delete queue message",
                     exc_info=True,
                 )
-
-        if path is not None:
-            try:
-                await delete_temp_file(path)
-            except Exception:
-                logger.exception(
-                    "Could not delete temporary download file"
-                )
-
-        if storage_reserved:
-            try:
-                await release_download_storage()
-            except Exception:
-                logger.exception("Could not release download disk reservation")
 
 
 async def _run_claimed_job(
@@ -516,7 +521,26 @@ async def worker_loop(
                     name=f"download-job-{job['id']}",
                 )
                 active_tasks.add(task)
-                task.add_done_callback(active_tasks.discard)
+
+                def observe_job_task(completed: asyncio.Task[None]) -> None:
+                    active_tasks.discard(completed)
+                    if completed.cancelled():
+                        return
+                    try:
+                        error = completed.exception()
+                    except asyncio.CancelledError:
+                        return
+                    if error is not None:
+                        logger.error(
+                            "Download job task terminated unexpectedly",
+                            exc_info=(
+                                type(error),
+                                error,
+                                error.__traceback__,
+                            ),
+                        )
+
+                task.add_done_callback(observe_job_task)
 
             if active_tasks:
                 # Wake periodically to refill slots as soon as a task finishes.
