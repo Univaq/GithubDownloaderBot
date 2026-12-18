@@ -17,8 +17,8 @@ CREATE TABLE IF NOT EXISTS jobs (
     queue_chat_id INTEGER
 );
 
-CREATE INDEX IF NOT EXISTS idx_jobs_status_created
-ON jobs(status, created_at);
+CREATE INDEX IF NOT EXISTS idx_jobs_status_id
+ON jobs(status, id);
 
 CREATE INDEX IF NOT EXISTS idx_jobs_user_created
 ON jobs(user_id, created_at);
@@ -91,6 +91,10 @@ async def initialize_database() -> None:
         try:
             cursor = await db.execute("PRAGMA table_info(jobs)")
             columns = {row[1] for row in await cursor.fetchall()}
+
+            # Queue reads filter by status and consume jobs in ascending ID order.
+            # Remove the older status/created_at index after the aligned index exists.
+            await db.execute("DROP INDEX IF EXISTS idx_jobs_status_created")
 
             migrations = {
                 "job_type": (
