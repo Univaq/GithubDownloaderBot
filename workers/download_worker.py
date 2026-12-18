@@ -48,6 +48,8 @@ class WorkerJobGateway(Protocol):
 
     async def claim_next_payload(self) -> dict[str, object] | None: ...
 
+    async def mark_delivering(self, job_id: int) -> bool: ...
+
     async def mark_completed(self, job_id: int) -> bool: ...
 
     async def mark_failed(self, job_id: int, error: str) -> bool: ...
@@ -311,6 +313,14 @@ async def process_download_job(bot: Bot, job: dict) -> None:
                     exc_info=True,
                 )
 
+        mark_delivery_started = job.get("_mark_delivering")
+        if mark_delivery_started is not None:
+            delivery_marked = await mark_delivery_started()
+            if not delivery_marked:
+                raise RuntimeError(
+                    "Could not persist the Telegram delivery state; upload aborted."
+                )
+
         await bot.send_document(
             chat_id=job["chat_id"],
             document=ProgressInputFile(
@@ -392,6 +402,16 @@ async def _run_claimed_job(
 ) -> None:
     """Process one claimed job and persist its terminal state."""
     job_id = job["id"]
+
+    async def mark_delivery_started() -> bool:
+        marker = getattr(gateway, "mark_delivering", None)
+        if marker is None:
+            # Compatibility for legacy gateways; production SQLite always
+            # implements the durable delivery boundary.
+            return True
+        return await marker(job_id)
+
+    job["_mark_delivering"] = mark_delivery_started
 
     try:
         await process_download_job(bot, job)
