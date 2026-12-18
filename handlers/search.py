@@ -465,14 +465,14 @@ async def automatic_github_link_handler(
     )
 
 
-@router.message(F.text.regexp(r"(?i)https?://\\S+"))
+@router.message(F.text.regexp(r"(?i)https?://\S+"))
 async def invalid_or_unsupported_url_handler(
     message: Message,
     state: FSMContext,
 ) -> None:
     """Respond to URLs that are not handled as GitHub repository links."""
     text = message.text or ""
-    if re.search(r"(?i)(?:https?://)?(?:www\\.)?github\\.com/", text):
+    if re.search(r"(?i)(?:https?://)?(?:www\.)?github\.com/", text):
         return
 
     await message.answer(
