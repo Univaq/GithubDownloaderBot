@@ -348,7 +348,7 @@ def search_keyboard() -> InlineKeyboardMarkup:
     builder = InlineKeyboardBuilder()
 
     builder.button(
-        text="🔎 Search by Author / Project",
+        text="🔎 Search GitHub Again",
         callback_data=_validate_callback_data("search:again"),
     )
     add_back_button(
