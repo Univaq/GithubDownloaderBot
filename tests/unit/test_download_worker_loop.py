@@ -24,7 +24,7 @@ async def test_worker_loop_marks_successful_job_completed(monkeypatch):
     finish_mock = AsyncMock(side_effect=finish)
     monkeypatch.setattr(worker, "finish_job", finish_mock)
 
-    await worker.worker_loop(bot, stop_event)
+    await worker.worker_loop(bot, stop_event, job_gateway=worker.LegacyWorkerPersistence())
 
     process.assert_awaited_once_with(bot, job)
     finish_mock.assert_awaited_once_with(12)
@@ -55,7 +55,7 @@ async def test_worker_loop_marks_processing_failure_and_notifies_user(monkeypatc
     monkeypatch.setattr(worker, "fail_job", fail_mock)
     monkeypatch.setattr(worker, "finish_job", finish_mock)
 
-    await worker.worker_loop(bot, stop_event)
+    await worker.worker_loop(bot, stop_event, job_gateway=worker.LegacyWorkerPersistence())
 
     fail_mock.assert_awaited_once_with(13, "download failed")
     bot.send_message.assert_awaited_once_with(
@@ -80,7 +80,7 @@ async def test_worker_loop_stops_cleanly_when_idle(monkeypatch):
     process_mock = AsyncMock()
     monkeypatch.setattr(worker, "process_download_job", process_mock)
 
-    await worker.worker_loop(bot, stop_event)
+    await worker.worker_loop(bot, stop_event, job_gateway=worker.LegacyWorkerPersistence())
 
     claim_mock.assert_awaited_once_with()
     process_mock.assert_not_awaited()
@@ -108,7 +108,7 @@ async def test_worker_loop_survives_failure_to_persist_failed_status(monkeypatch
     finish_mock = AsyncMock()
     monkeypatch.setattr(worker, "finish_job", finish_mock)
 
-    await worker.worker_loop(bot, stop_event)
+    await worker.worker_loop(bot, stop_event, job_gateway=worker.LegacyWorkerPersistence())
 
     fail_mock.assert_awaited_once_with(14, "network error")
     bot.send_message.assert_awaited_once_with(
@@ -140,7 +140,7 @@ async def test_worker_loop_does_not_retry_job_when_completion_status_is_not_save
     monkeypatch.setattr(worker, "finish_job", finish_mock)
     monkeypatch.setattr(worker, "fail_job", fail_mock)
 
-    await worker.worker_loop(bot, stop_event)
+    await worker.worker_loop(bot, stop_event, job_gateway=worker.LegacyWorkerPersistence())
 
     process_mock.assert_awaited_once_with(bot, job)
     finish_mock.assert_awaited_once_with(15)
@@ -168,7 +168,7 @@ async def test_worker_loop_does_not_retry_when_saving_completion_raises(monkeypa
     fail_mock = AsyncMock()
     monkeypatch.setattr(worker, "fail_job", fail_mock)
 
-    await worker.worker_loop(bot, stop_event)
+    await worker.worker_loop(bot, stop_event, job_gateway=worker.LegacyWorkerPersistence())
 
     process_mock.assert_awaited_once_with(bot, job)
     finish_mock.assert_awaited_once_with(16)
