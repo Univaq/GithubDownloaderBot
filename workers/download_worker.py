@@ -26,6 +26,7 @@ logger = logging.getLogger(__name__)
 
 UploadProgress = Callable[[int], Awaitable[None]]
 TELEGRAM_UPLOAD_TIMEOUT_SECONDS = 300
+WORKER_SHUTDOWN_GRACE_SECONDS = 300
 
 
 def safe_download_filename(
@@ -394,6 +395,26 @@ async def _run_claimed_job(
 
     try:
         await process_download_job(bot, job)
+    except asyncio.CancelledError:
+        # A forced shutdown must not leave the claimed job permanently running.
+        # Never requeue it: cancellation may have happened during Telegram
+        # delivery, where retrying could send the same file twice.
+        try:
+            marked_failed = await gateway.mark_failed(
+                job_id,
+                "Download interrupted during worker shutdown.",
+            )
+            if not marked_failed:
+                logger.warning(
+                    "Cancelled job %s could not be marked as failed.",
+                    job_id,
+                )
+        except Exception:
+            logger.exception(
+                "Could not persist shutdown interruption for job %s",
+                job_id,
+            )
+        raise
     except Exception as exc:
         logger.error(
             "Download job %s failed (%s)",
@@ -490,6 +511,19 @@ async def worker_loop(
                 except asyncio.TimeoutError:
                     pass
     finally:
-        # Stop claiming new work, but let already-claimed jobs finish cleanly.
+        # Stop claiming new work and allow active jobs a bounded grace period.
+        # A stalled network operation must not prevent process shutdown forever.
         if active_tasks:
-            await asyncio.gather(*active_tasks, return_exceptions=True)
+            pending = set(active_tasks)
+            _, pending = await asyncio.wait(
+                pending,
+                timeout=WORKER_SHUTDOWN_GRACE_SECONDS,
+            )
+            if pending:
+                logger.warning(
+                    "Cancelling %s download job(s) after shutdown grace period",
+                    len(pending),
+                )
+                for task in pending:
+                    task.cancel()
+                await asyncio.gather(*pending, return_exceptions=True)
