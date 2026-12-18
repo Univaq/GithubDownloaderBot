@@ -1,7 +1,28 @@
+import asyncio
+
+import aiosqlite
+
 from repositories.database_connection import connect_database
 
 
 JOB_RETENTION_DAYS = 30
+SQLITE_INITIALIZATION_RETRY_SECONDS = 30.0
+
+
+async def _retry_locked_operation(operation):
+    """Retry SQLite startup operations that can race while enabling WAL/schema."""
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + SQLITE_INITIALIZATION_RETRY_SECONDS
+    delay = 0.05
+
+    while True:
+        try:
+            return await operation()
+        except aiosqlite.OperationalError as exc:
+            if "locked" not in str(exc).lower() or loop.time() >= deadline:
+                raise
+            await asyncio.sleep(delay)
+            delay = min(delay * 2, 0.5)
 
 
 SCHEMA = """
@@ -78,25 +99,22 @@ ON favorites(user_id, created_at);
 
 
 async def initialize_database() -> None:
-    """Create the schema and apply migrations under a cross-process write lock.
-
-    Schema creation is idempotent. Legacy column migrations and startup data
-    maintenance run in one IMMEDIATE transaction so concurrent bot instances
-    cannot both decide to add the same column or process the same stale jobs.
-    """
+    """Create schema and apply migrations safely during concurrent process startup."""
     async with connect_database() as db:
-        await db.execute("PRAGMA journal_mode = WAL")
-        await db.executescript(SCHEMA)
+        # SQLite may return SQLITE_BUSY immediately when multiple processes try
+        # to switch a fresh database to WAL at the same time. Retry this startup
+        # operation explicitly; busy_timeout alone does not cover every PRAGMA.
+        await _retry_locked_operation(
+            lambda: db.execute("PRAGMA journal_mode = WAL")
+        )
+        await _retry_locked_operation(lambda: db.executescript(SCHEMA))
 
-        # Acquire the SQLite write reservation before inspecting the schema.
-        # A second process waits here, then sees the first process's migrations.
-        await db.execute("BEGIN IMMEDIATE")
+        # Reserve the write lock before inspecting/migrating the schema.
+        await _retry_locked_operation(lambda: db.execute("BEGIN IMMEDIATE"))
         try:
             cursor = await db.execute("PRAGMA table_info(jobs)")
             columns = {row[1] for row in await cursor.fetchall()}
 
-            # Queue reads filter by status and consume jobs in ascending ID order.
-            # Remove the older status/created_at index after the aligned index exists.
             await db.execute("DROP INDEX IF EXISTS idx_jobs_status_created")
 
             migrations = {
@@ -130,7 +148,6 @@ async def initialize_database() -> None:
                 """
             )
 
-            # This index depends on the migrated updated_at column.
             await db.execute(
                 """
                 CREATE INDEX IF NOT EXISTS idx_jobs_terminal_updated
@@ -138,7 +155,6 @@ async def initialize_database() -> None:
                 """
             )
 
-            # Expired selections are no longer usable after 24 hours.
             await db.execute(
                 """
                 DELETE FROM selections
@@ -156,8 +172,6 @@ async def initialize_database() -> None:
                 """
             )
 
-            # Keep recent terminal outcomes for operational troubleshooting.
-            # Never prune queued/running jobs; those are active work.
             await db.execute(
                 """
                 DELETE FROM jobs
