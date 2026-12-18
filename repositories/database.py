@@ -1,9 +1,6 @@
 from repositories.database_connection import connect_database
 
 
-
-
-
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS jobs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -78,63 +75,72 @@ ON favorites(user_id, created_at);
 
 
 async def initialize_database() -> None:
+    """Create the schema and apply migrations under a cross-process write lock.
+
+    Schema creation is idempotent. Legacy column migrations and startup data
+    maintenance run in one IMMEDIATE transaction so concurrent bot instances
+    cannot both decide to add the same column or process the same stale jobs.
+    """
     async with connect_database() as db:
         await db.execute("PRAGMA journal_mode = WAL")
         await db.executescript(SCHEMA)
 
-        cursor = await db.execute("PRAGMA table_info(jobs)")
-        columns = {row[1] for row in await cursor.fetchall()}
+        # Acquire the SQLite write reservation before inspecting the schema.
+        # A second process waits here, then sees the first process's migrations.
+        await db.execute("BEGIN IMMEDIATE")
+        try:
+            cursor = await db.execute("PRAGMA table_info(jobs)")
+            columns = {row[1] for row in await cursor.fetchall()}
 
-        migrations = {
-            "job_type": (
-                "ALTER TABLE jobs ADD COLUMN "
-                "job_type TEXT NOT NULL DEFAULT 'source'"
-            ),
-            "file_name": (
-                "ALTER TABLE jobs ADD COLUMN file_name TEXT"
-            ),
-            "updated_at": (
-                "ALTER TABLE jobs ADD COLUMN "
-                "updated_at TEXT NOT NULL DEFAULT ''"
-            ),
-            "error": (
-                "ALTER TABLE jobs ADD COLUMN error TEXT"
-            ),
-            "queue_message_id": (
-                "ALTER TABLE jobs ADD COLUMN queue_message_id INTEGER"
-            ),
-            "queue_chat_id": (
-                "ALTER TABLE jobs ADD COLUMN queue_chat_id INTEGER"
-            ),
-        }
+            migrations = {
+                "job_type": (
+                    "ALTER TABLE jobs ADD COLUMN "
+                    "job_type TEXT NOT NULL DEFAULT 'source'"
+                ),
+                "file_name": "ALTER TABLE jobs ADD COLUMN file_name TEXT",
+                "updated_at": (
+                    "ALTER TABLE jobs ADD COLUMN "
+                    "updated_at TEXT NOT NULL DEFAULT ''"
+                ),
+                "error": "ALTER TABLE jobs ADD COLUMN error TEXT",
+                "queue_message_id": (
+                    "ALTER TABLE jobs ADD COLUMN queue_message_id INTEGER"
+                ),
+                "queue_chat_id": (
+                    "ALTER TABLE jobs ADD COLUMN queue_chat_id INTEGER"
+                ),
+            }
 
-        for column, sql in migrations.items():
-            if column not in columns:
-                await db.execute(sql)
+            for column, sql in migrations.items():
+                if column not in columns:
+                    await db.execute(sql)
 
-        await db.execute(
-            """
-            UPDATE jobs
-            SET updated_at = CURRENT_TIMESTAMP
-            WHERE updated_at = ''
-            """
-        )
+            await db.execute(
+                """
+                UPDATE jobs
+                SET updated_at = CURRENT_TIMESTAMP
+                WHERE updated_at = ''
+                """
+            )
 
-        await db.execute(
-            """
-            DELETE FROM selections
-            WHERE created_at <= datetime('now', '-24 hours')
-            """
-        )
+            await db.execute(
+                """
+                DELETE FROM selections
+                WHERE created_at <= datetime('now', '-24 hours')
+                """
+            )
 
-        await db.execute(
-            """
-            UPDATE jobs
-            SET status = 'failed',
-                updated_at = CURRENT_TIMESTAMP,
-                error = 'Interrupted by process restart'
-            WHERE status = 'running'
-            """
-        )
+            await db.execute(
+                """
+                UPDATE jobs
+                SET status = 'failed',
+                    updated_at = CURRENT_TIMESTAMP,
+                    error = 'Interrupted by process restart'
+                WHERE status = 'running'
+                """
+            )
 
-        await db.commit()
+            await db.commit()
+        except BaseException:
+            await db.rollback()
+            raise
