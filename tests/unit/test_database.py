@@ -122,3 +122,63 @@ async def test_job_queue_index_matches_claim_order(tmp_path, monkeypatch):
     assert "idx_jobs_status_id" in indexes
     assert "idx_jobs_status_created" not in indexes
     assert "idx_jobs_status_id" in plan
+
+
+@pytest.mark.asyncio
+async def test_startup_retention_prunes_old_terminal_jobs_and_expired_selections(
+    tmp_path, monkeypatch
+):
+    database_path = tmp_path / "retention.db"
+    monkeypatch.setattr(settings, "database_path", database_path)
+    await initialize_database()
+
+    async with aiosqlite.connect(database_path) as db:
+        await db.executemany(
+            """
+            INSERT INTO jobs (
+                user_id, chat_id, repo_url, status, updated_at
+            )
+            VALUES (1, 1, ?, ?, ?)
+            """,
+            [
+                ("https://github.com/example/old-complete", "completed",
+                 "2000-01-01 00:00:00"),
+                ("https://github.com/example/old-failed", "failed",
+                 "2000-01-01 00:00:00"),
+                ("https://github.com/example/recent", "completed",
+                 "2099-01-01 00:00:00"),
+                ("https://github.com/example/queued", "queued",
+                 "2000-01-01 00:00:00"),
+                ("https://github.com/example/running", "running",
+                 "2000-01-01 00:00:00"),
+            ],
+        )
+        await db.executemany(
+            """
+            INSERT INTO selections (
+                id, user_id, chat_id, download_url, file_name, job_type, created_at
+            )
+            VALUES (?, 1, 1, 'https://github.com/example/repo', 'repo.zip',
+                    'source', ?)
+            """,
+            [
+                ("expired", "2000-01-01 00:00:00"),
+                ("fresh", "2099-01-01 00:00:00"),
+            ],
+        )
+        await db.commit()
+
+    await initialize_database()
+
+    async with aiosqlite.connect(database_path) as db:
+        cursor = await db.execute("SELECT repo_url, status FROM jobs")
+        jobs = {(row[0].rsplit("/", 1)[-1], row[1]) for row in await cursor.fetchall()}
+        cursor = await db.execute("SELECT id FROM selections")
+        selections = {row[0] for row in await cursor.fetchall()}
+
+    assert jobs == {
+        ("recent", "completed"),
+        ("queued", "queued"),
+        ("running", "failed"),
+    }
+    assert selections == {"fresh"}
