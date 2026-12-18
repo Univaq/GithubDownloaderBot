@@ -68,7 +68,7 @@ Do not run two polling instances with the same Telegram bot token at the same ti
 
 ## Network resilience
 
-GitHub file downloads use bounded streaming requests with a 60-second inactivity read timeout. Transient transport failures and HTTP 429/500/502/503/504 responses are retried up to three attempts with exponential backoff and jitter; a valid `Retry-After` header is honored up to 30 seconds. Permanent HTTP errors are not retried. Telegram file uploads are deliberately not retried automatically because a lost response can make delivery ambiguous and a retry could send duplicate files.
+GitHub file downloads use bounded streaming requests with a 60-second inactivity read timeout. Transient transport failures and HTTP 429/500/502/503/504 responses are retried up to three attempts with exponential backoff and jitter; a valid `Retry-After` header is honored up to 30 seconds. Permanent HTTP errors and GitHub rate-limit responses are surfaced without automatic retry. Telegram API calls use a 60-second session timeout; file uploads receive a dedicated 300-second request timeout. Telegram file uploads are deliberately not retried automatically because a lost response can make delivery ambiguous and a retry could send duplicate files.
 
 ## Worker persistence
 
