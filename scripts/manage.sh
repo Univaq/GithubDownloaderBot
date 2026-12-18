@@ -201,7 +201,7 @@ uninstall_app() {
     rmdir -- "$INSTALL_DIR" 2>/dev/null || true
   else
     if [[ -d "$INSTALL_DIR" ]]; then
-      find "$INSTALL_DIR" -mindepth 1 -maxdepth 1 \\
+      find "$INSTALL_DIR" -mindepth 1 -maxdepth 1 \
         ! -name data ! -name downloads ! -name .env -exec rm -rf -- {} +
     fi
   fi
