@@ -54,7 +54,6 @@ If you already created `.venv` with a different Python version, remove that envi
    MAX_CONCURRENT_JOBS=1
    MAX_QUEUE_SIZE=100
    MAX_DOWNLOAD_MB=49
-   USE_SQLITE_WORKER_GATEWAY=false
    ```
 
    Keep real tokens out of Git. Do not commit `.env`.
