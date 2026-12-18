@@ -66,6 +66,10 @@ If you already created `.venv` with a different Python version, remove that envi
 
 Do not run two polling instances with the same Telegram bot token at the same time. Set `MAX_CONCURRENT_JOBS` between 1 and 8; the default is 1. Download and upload streams use bounded 64 KiB chunks, while the worker limit bounds the number of simultaneous network transfers and progress tasks.
 
+## Network resilience
+
+GitHub file downloads use bounded streaming requests with a 60-second inactivity read timeout. Transient transport failures and HTTP 429/500/502/503/504 responses are retried up to three attempts with exponential backoff and jitter; a valid `Retry-After` header is honored up to 30 seconds. Permanent HTTP errors are not retried. Telegram file uploads are deliberately not retried automatically because a lost response can make delivery ambiguous and a retry could send duplicate files.
+
 ## Worker persistence
 
 The production bot uses the SQLite job repository through the worker gateway for atomic job claiming and compare-and-set completion/failure transitions. The legacy persistence facade remains only for compatibility with existing application modules and tests; it is not selected by a runtime environment flag.
