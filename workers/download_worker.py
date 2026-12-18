@@ -14,7 +14,6 @@ from aiogram.types.input_file import InputFile
 
 from config import settings
 from keyboards.inline import download_completion_keyboard
-from repositories.jobs import claim_next_job, fail_job, finish_job
 from services.downloader import (
     acquire_download_storage,
     delete_temp_file,
@@ -51,19 +50,6 @@ class WorkerJobGateway(Protocol):
     async def mark_completed(self, job_id: int) -> bool: ...
 
     async def mark_failed(self, job_id: int, error: str) -> bool: ...
-
-
-class LegacyWorkerPersistence:
-    """Deprecated compatibility adapter; production must inject the SQLite gateway."""
-
-    async def claim_next_payload(self) -> dict[str, object] | None:
-        return await claim_next_job()
-
-    async def mark_completed(self, job_id: int) -> bool:
-        return await finish_job(job_id)
-
-    async def mark_failed(self, job_id: int, error: str) -> bool:
-        return await fail_job(job_id, error)
 
 
 class ProgressInputFile(InputFile):
