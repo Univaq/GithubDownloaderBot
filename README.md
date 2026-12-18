@@ -66,15 +66,9 @@ If you already created `.venv` with a different Python version, remove that envi
 
 Do not run two polling instances with the same Telegram bot token at the same time.
 
-## Worker persistence migration
+## Worker persistence
 
-The default worker path remains the legacy persistence facade. The new SQLite worker gateway is opt-in:
-
-```dotenv
-USE_SQLITE_WORKER_GATEWAY=true
-```
-
-Do not enable this in production until the full test suite and a controlled smoke test have passed. See [the worker migration plan](docs/worker-migration-plan.md). The architecture PR has not been deployed to the VPS.
+The production bot uses the SQLite job repository through the worker gateway for atomic job claiming and compare-and-set completion/failure transitions. The legacy persistence facade remains only for compatibility with existing application modules and tests; it is not selected by a runtime environment flag.
 
 ## Tests and CI
 
