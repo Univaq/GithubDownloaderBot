@@ -297,7 +297,7 @@ async def test_worker_loop_does_not_mark_injected_gateway_job_failed_when_comple
 
 
 @pytest.mark.asyncio
-async def test_worker_loop_waits_for_claimed_jobs_before_shutdown():
+async def test_worker_loop_waits_for_claimed_jobs_before_shutdown(monkeypatch):
     stop_event = asyncio.Event()
     bot = AsyncMock()
     started = asyncio.Event()
@@ -327,7 +327,7 @@ async def test_worker_loop_waits_for_claimed_jobs_before_shutdown():
         await release.wait()
 
     gateway = Gateway()
-    process_mock = process
+    monkeypatch.setattr(worker, "process_download_job", process)
 
     async def run_worker():
         await worker.worker_loop(bot, stop_event, job_gateway=gateway)
