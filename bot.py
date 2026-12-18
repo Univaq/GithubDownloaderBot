@@ -20,6 +20,7 @@ from handlers.favorites import router as favorites_router
 from repositories.database import initialize_database
 from workers.download_worker import worker_loop
 from github_bot.infrastructure.database.sqlite_job_repository import SQLiteJobRepository
+from github_bot.application.services.job_service import JobService
 from github_bot.workers.sqlite_worker_gateway import SQLiteWorkerJobGateway
 
 
@@ -145,8 +146,11 @@ async def main() -> None:
 
     # The SQLite repository is the single production owner of job claims
     # and terminal state transitions.
-    job_gateway = SQLiteWorkerJobGateway(
-        SQLiteJobRepository(settings.database_path)
+    job_repository = SQLiteJobRepository(settings.database_path)
+    job_gateway = SQLiteWorkerJobGateway(job_repository)
+    dp["job_service"] = JobService(
+        job_repository,
+        max_queue_size=settings.max_queue_size,
     )
 
     worker_task = asyncio.create_task(
