@@ -15,6 +15,10 @@ class EnqueueResult:
     job_id: int | None = None
     rejection: EnqueueRejection | None = None
 
+    def __post_init__(self) -> None:
+        if (self.job_id is None) == (self.rejection is None):
+            raise ValueError("an enqueue result must contain exactly one outcome")
+
     @property
     def accepted(self) -> bool:
         return self.job_id is not None and self.rejection is None
