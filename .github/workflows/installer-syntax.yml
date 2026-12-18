@@ -1,0 +1,22 @@
+name: Installer syntax check
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "install.sh"
+      - ".github/workflows/installer-syntax.yml"
+  workflow_dispatch:
+
+jobs:
+  bash-syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate installer syntax
+        run: bash -n install.sh
+      - name: Verify single-file dashboard entry points
+        run: |
+          grep -q 'CONTROL CENTER' install.sh
+          grep -q 'Install / Repair Bot' install.sh
+          grep -q 'main_menu' install.sh
