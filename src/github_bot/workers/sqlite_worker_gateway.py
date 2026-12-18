@@ -32,14 +32,13 @@ class SQLiteWorkerJobGateway:
     async def mark_completed(self, job_id: int) -> bool:
         # RUNNING remains accepted for compatibility with non-production test
         # gateways; the SQLite production path transitions through DELIVERING.
+        # Production completion is valid only after the durable delivery
+        # boundary. Falling back to RUNNING could mark a job completed even
+        # when the Telegram delivery transition was never persisted.
         return await self._repository.set_status(
             job_id,
             JobStatus.COMPLETED,
             expected_status=JobStatus.DELIVERING,
-        ) or await self._repository.set_status(
-            job_id,
-            JobStatus.COMPLETED,
-            expected_status=JobStatus.RUNNING,
         )
 
     async def mark_failed(self, job_id: int, error: str) -> bool:
