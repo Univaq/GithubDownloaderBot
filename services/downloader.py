@@ -5,6 +5,7 @@ import os
 import random
 import shutil
 import tempfile
+import weakref
 from collections.abc import Awaitable, Callable
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
@@ -34,8 +35,17 @@ MAX_RETRY_AFTER_SECONDS = 30.0
 RETRYABLE_HTTP_STATUSES = {408, 429, 500, 502, 503, 504}
 DISK_SAFETY_MARGIN_BYTES = 64 * 1024 * 1024
 
-_disk_budget_condition = asyncio.Condition()
+_disk_budget_conditions: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
 _reserved_download_bytes = 0
+
+
+def _disk_budget_condition_for_current_loop() -> asyncio.Condition:
+    loop = asyncio.get_running_loop()
+    condition = _disk_budget_conditions.get(loop)
+    if condition is None:
+        condition = asyncio.Condition()
+        _disk_budget_conditions[loop] = condition
+    return condition
 
 ProgressCallback = Callable[
     [int, int | None],
@@ -57,8 +67,9 @@ async def acquire_download_storage() -> None:
 
     required = reservation + DISK_SAFETY_MARGIN_BYTES
 
-    async with _disk_budget_condition:
-        while True:
+    condition = _disk_budget_condition_for_current_loop()
+    async with condition:
+        while True
             usage = await asyncio.to_thread(
                 shutil.disk_usage,
                 settings.downloads_dir,
@@ -68,7 +79,7 @@ async def acquire_download_storage() -> None:
                 if _reserved_download_bytes:
                     # Active downloads may temporarily consume their reserved
                     # capacity; wait for their files to be removed first.
-                    await _disk_budget_condition.wait()
+                    await condition.wait()
                     continue
 
                 raise OSError(
@@ -91,14 +102,15 @@ async def release_download_storage() -> None:
     """Release one previously acquired download disk reservation."""
     global _reserved_download_bytes
 
-    async with _disk_budget_condition:
+    condition = _disk_budget_condition_for_current_loop()
+    async with condition:
         if _reserved_download_bytes < settings.max_download_bytes:
             logger.error("Download disk reservation accounting underflow")
             _reserved_download_bytes = 0
             return
 
         _reserved_download_bytes -= settings.max_download_bytes
-        _disk_budget_condition.notify_all()
+        condition.notify_all()
 
 
 def is_allowed_github_url(url: str) -> bool:
