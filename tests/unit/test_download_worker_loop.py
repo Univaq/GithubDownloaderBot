@@ -398,3 +398,45 @@ async def test_worker_loop_cancels_stalled_jobs_after_shutdown_grace_and_marks_f
         (21, "Download interrupted during worker shutdown.")
     ]
     assert gateway.claim_count == 1
+
+
+
+@pytest.mark.asyncio
+async def test_worker_persists_delivery_boundary_before_processing_returns(monkeypatch):
+    stop_event = asyncio.Event()
+    bot = AsyncMock()
+    events = []
+    job = {
+        "id": 22,
+        "chat_id": 44,
+        "repo_url": "https://github.com/example/repo/archive/main.zip",
+    }
+
+    class Gateway:
+        async def claim_next_payload(self):
+            return job
+
+        async def mark_delivering(self, job_id):
+            events.append(("delivering", job_id))
+            return True
+
+        async def mark_completed(self, job_id):
+            events.append(("completed", job_id))
+            stop_event.set()
+            return True
+
+        async def mark_failed(self, job_id, error):
+            raise AssertionError("job should complete")
+
+    async def process(_bot, claimed_job):
+        assert await claimed_job["_mark_delivering"]()
+        events.append(("telegram-request", claimed_job["id"]))
+
+    monkeypatch.setattr(worker, "process_download_job", process)
+    await worker.worker_loop(bot, stop_event, job_gateway=Gateway())
+
+    assert events == [
+        ("delivering", 22),
+        ("telegram-request", 22),
+        ("completed", 22),
+    ]
