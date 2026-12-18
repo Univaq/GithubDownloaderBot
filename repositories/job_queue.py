@@ -1,6 +1,6 @@
-import aiosqlite
+from repositories.database_connection import connect_database
 
-from config import settings
+
 
 
 async def enqueue_selection(
@@ -9,7 +9,7 @@ async def enqueue_selection(
     queue_message_id: int | None = None,
     queue_chat_id: int | None = None,
 ) -> int | None:
-    async with aiosqlite.connect(settings.database_path) as db:
+    async with connect_database() as db:
         db.row_factory = aiosqlite.Row
         await db.execute("BEGIN IMMEDIATE")
 
@@ -78,7 +78,7 @@ async def enqueue_selection(
 
 
 async def claim_next_job() -> dict | None:
-    async with aiosqlite.connect(settings.database_path) as db:
+    async with connect_database() as db:
         db.row_factory = aiosqlite.Row
         await db.execute("BEGIN IMMEDIATE")
 
@@ -120,7 +120,7 @@ async def claim_next_job() -> dict | None:
 
 
 async def finish_job(job_id: int) -> bool:
-    async with aiosqlite.connect(settings.database_path) as db:
+    async with connect_database() as db:
         cursor = await db.execute(
             """
             UPDATE jobs
@@ -136,7 +136,7 @@ async def finish_job(job_id: int) -> bool:
 
 
 async def fail_job(job_id: int, error: str) -> bool:
-    async with aiosqlite.connect(settings.database_path) as db:
+    async with connect_database() as db:
         cursor = await db.execute(
             """
             UPDATE jobs
@@ -152,7 +152,7 @@ async def fail_job(job_id: int, error: str) -> bool:
 
 
 async def get_queue_size() -> int:
-    async with aiosqlite.connect(settings.database_path) as db:
+    async with connect_database() as db:
         cursor = await db.execute(
             """
             SELECT COUNT(*)
