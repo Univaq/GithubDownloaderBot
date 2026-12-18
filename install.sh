@@ -77,7 +77,7 @@ register_generated_artifact_excludes() {
   install -d -m 755 "$repo_dir/.git/info"
   touch "$exclude_file"
   for pattern in "src/*.egg-info/" "*.egg-info/"; do
-    grep -Fqx -- "$pattern" "$exclude_file" || printf '%s\\n' "$pattern" >>"$exclude_file"
+    grep -Fqx -- "$pattern" "$exclude_file" || printf '%s\n' "$pattern" >>"$exclude_file"
   done
 }
 
