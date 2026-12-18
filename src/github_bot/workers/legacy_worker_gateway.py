@@ -10,7 +10,7 @@ from github_bot.domain.entities.download_job import JobStatus
 from github_bot.infrastructure.legacy_worker_payload import to_legacy_worker_payload
 
 
-class LegacyWorkerJobGateway:
+class SQLiteWorkerJobGateway:
     """Expose repository operations using the legacy worker's payload contract."""
 
     def __init__(self, repository: JobRepository) -> None:
@@ -36,3 +36,7 @@ class LegacyWorkerJobGateway:
             expected_status=JobStatus.RUNNING,
             error=error,
         )
+
+
+# Backwards-compatible import name for existing tests and integrations.
+LegacyWorkerJobGateway = SQLiteWorkerJobGateway
