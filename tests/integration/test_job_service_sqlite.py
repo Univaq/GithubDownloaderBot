@@ -44,6 +44,7 @@ async def test_job_service_enforces_lifecycle_against_sqlite(tmp_path):
     service = JobService(repository, max_queue_size=2)
 
     await service.transition(1, JobStatus.RUNNING)
+    await service.transition(1, JobStatus.DELIVERING)
     await service.transition(1, JobStatus.COMPLETED)
 
     job = await service.get_job(1)
