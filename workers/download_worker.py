@@ -364,97 +364,102 @@ async def process_download_job(bot: Bot, job: dict) -> None:
                 )
 
 
+async def _run_claimed_job(
+    bot: Bot,
+    gateway: WorkerJobGateway,
+    job: dict,
+) -> None:
+    """Process one claimed job and persist its terminal state."""
+    job_id = job["id"]
+
+    try:
+        await process_download_job(bot, job)
+    except Exception as exc:
+        logger.exception("Download job %s failed", job_id)
+
+        try:
+            marked_failed = await gateway.mark_failed(job_id, str(exc))
+            if not marked_failed:
+                logger.warning("Job %s could not be marked as failed.", job_id)
+        except Exception:
+            logger.exception("Could not mark job %s as failed", job_id)
+
+        try:
+            await bot.send_message(
+                chat_id=job["chat_id"],
+                text=(
+                    "We couldn’t complete your download. "
+                    "Please try again in a moment."
+                ),
+            )
+        except Exception:
+            logger.exception("Could not notify user about failed job %s", job_id)
+        return
+
+    try:
+        marked_completed = await gateway.mark_completed(job_id)
+        if not marked_completed:
+            logger.error(
+                "Job %s was processed, but its status could not be changed "
+                "to completed.",
+                job_id,
+            )
+    except Exception:
+        logger.exception(
+            "Job %s was processed, but completion could not be saved.",
+            job_id,
+        )
+
+
 async def worker_loop(
     bot: Bot,
     stop_event: asyncio.Event,
     *,
     job_gateway: WorkerJobGateway | None = None,
 ) -> None:
-    """Run the worker through one gateway; legacy persistence remains default."""
+    """Claim and process jobs concurrently up to the configured limit."""
     gateway: WorkerJobGateway = (
         job_gateway if job_gateway is not None else LegacyWorkerPersistence()
     )
-    while not stop_event.is_set():
-        try:
-            job = await gateway.claim_next_payload()
-        except Exception:
-            logger.exception(
-                "Could not claim the next download job"
-            )
+    max_concurrent = max(1, settings.max_concurrent_jobs)
+    active_tasks: set[asyncio.Task[None]] = set()
 
-            try:
-                await asyncio.wait_for(
-                    stop_event.wait(),
-                    timeout=2,
+    try:
+        while not stop_event.is_set():
+            # Fill available worker slots before waiting for a running job.
+            while (
+                not stop_event.is_set()
+                and len(active_tasks) < max_concurrent
+            ):
+                try:
+                    job = await gateway.claim_next_payload()
+                except Exception:
+                    logger.exception("Could not claim the next download job")
+                    break
+
+                if job is None:
+                    break
+
+                task = asyncio.create_task(
+                    _run_claimed_job(bot, gateway, job),
+                    name=f"download-job-{job['id']}",
                 )
-            except asyncio.TimeoutError:
-                pass
+                active_tasks.add(task)
+                task.add_done_callback(active_tasks.discard)
 
-            continue
-
-        if job is None:
-            try:
-                await asyncio.wait_for(
-                    stop_event.wait(),
-                    timeout=2,
+            if active_tasks:
+                # Wake periodically to refill slots as soon as a task finishes.
+                await asyncio.wait(
+                    active_tasks,
+                    timeout=0.5,
+                    return_when=asyncio.FIRST_COMPLETED,
                 )
-            except asyncio.TimeoutError:
-                pass
-
-            continue
-
-        try:
-            await process_download_job(bot, job)
-
-        except Exception as exc:
-            logger.exception(
-                "Download job %s failed",
-                job["id"],
-            )
-
-            try:
-                marked_failed = await gateway.mark_failed(
-                    job["id"],
-                    str(exc),
-                )
-
-                if not marked_failed:
-                    logger.warning(
-                        "Job %s could not be marked as failed.",
-                        job["id"],
-                    )
-            except Exception:
-                logger.exception(
-                    "Could not mark job %s as failed",
-                    job["id"],
-                )
-
-            try:
-                await bot.send_message(
-                    chat_id=job["chat_id"],
-                    text=(
-                        "We couldn’t complete your download. "
-                        "Please try again in a moment."
-                    ),
-                )
-            except Exception:
-                logger.exception(
-                    "Could not notify user about failed job"
-                )
-
-        else:
-            try:
-                marked_completed = await gateway.mark_completed(job["id"])
-
-                if not marked_completed:
-                    logger.error(
-                        "Job %s was processed, but its status "
-                        "could not be changed to completed.",
-                        job["id"],
-                    )
-            except Exception:
-                logger.exception(
-                    "Job %s was processed, but completion "
-                    "could not be saved to the database.",
-                    job["id"],
-                )
+            elif not stop_event.is_set():
+                try:
+                    await asyncio.wait_for(stop_event.wait(), timeout=2)
+                except asyncio.TimeoutError:
+                    pass
+    finally:
+        # Stop claiming new work, but let already-claimed jobs finish cleanly.
+        if active_tasks:
+            await asyncio.gather(*active_tasks, return_exceptions=True)
