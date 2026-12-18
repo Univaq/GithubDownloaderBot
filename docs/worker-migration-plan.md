@@ -29,4 +29,4 @@ If the SQLite worker path fails verification, roll back the deployment commit an
 
 ## Current readiness
 
-The architecture PR is still a draft and has not been deployed to the VPS. The gateway is opt-in; the default remains legacy persistence. No live deployment or VPS change has been performed.
+The production composition root now selects the SQLite gateway unconditionally. This repository change does not deploy to the VPS; no live deployment or VPS change has been performed.
