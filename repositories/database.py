@@ -37,6 +37,9 @@ CREATE TABLE IF NOT EXISTS selections (
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
+CREATE INDEX IF NOT EXISTS idx_selections_created
+ON selections(created_at);
+
 CREATE TABLE IF NOT EXISTS favorites (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id INTEGER NOT NULL,
@@ -99,6 +102,13 @@ async def initialize_database() -> None:
             UPDATE jobs
             SET updated_at = CURRENT_TIMESTAMP
             WHERE updated_at = ''
+            """
+        )
+
+        await db.execute(
+            """
+            DELETE FROM selections
+            WHERE created_at <= datetime('now', '-24 hours')
             """
         )
 
