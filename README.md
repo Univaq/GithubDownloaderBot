@@ -16,7 +16,7 @@ A Telegram bot for discovering public GitHub repositories and downloading their 
   - [Linux and macOS](#linux-and-macos)
 - [Configuration](#configuration)
 - [Telegram Local Bot API](#telegram-local-bot-api-optional)
-- [Debian/Ubuntu interactive installer](#debianubuntu-interactive-installer)
+- [One-command Linux installer](#one-command-linux-installer)
 - [Download and queue safety](#download-and-queue-safety)
 - [Reliability and recovery](#reliability-and-recovery)
 - [Storage and disk usage](#storage-and-disk-usage)
@@ -189,15 +189,7 @@ Important configuration notes:
 
 ## Telegram Local Bot API (optional)
 
-The bot can connect to a Telegram Local Bot API server instead of Telegram's hosted Bot API. This is useful when your deployment has a separately configured local API server and needs its supported local-file or upload behavior.
-
-To enable the integration:
-
-1. Install and configure a Telegram Local Bot API server separately. This project does not install, manage, or configure that server.
-2. Make sure the server is reachable from the machine running the bot.
-3. Set `USE_LOCAL_BOT_API=true`.
-4. Set `LOCAL_BOT_API_URL` to the server's HTTP(S) base URL.
-5. Restart the bot and inspect its logs for connection or configuration errors.
+The bot can connect to a Telegram Local Bot API server instead of Telegram's hosted Bot API. The built-in Linux management menu includes an optional guided setup that installs Docker Engine, starts the Local Bot API container, configures the endpoint, and checks the connection. You will need your Telegram API ID and API Hash from [my.telegram.org/apps](https://my.telegram.org/apps).
 
 Example:
 
@@ -208,47 +200,21 @@ LOCAL_BOT_API_URL=http://127.0.0.1:8081
 
 If the local API server is not running or is not reachable, the bot will not be able to use it. Set `USE_LOCAL_BOT_API=false` to use the standard Telegram Bot API again. Do not expose a local API endpoint publicly without understanding and securing the network access to it.
 
-## Debian/Ubuntu interactive installer
+## One-command Linux installer
 
-The repository includes a single interactive management menu at `scripts/manage.sh`. It supports installation and routine service operations on Debian/Ubuntu systems using systemd.
-
-Clone the production branch into the documented stable path:
+For Debian or Ubuntu servers using systemd, install and open the management dashboard with one command:
 
 ```bash
-sudo apt-get update
-sudo apt-get install -y git
-sudo git clone --branch main https://github.com/Univaq/GithubDownloaderBot.git /opt/github-downloader-bot
-cd /opt/github-downloader-bot
-sudo bash scripts/manage.sh
+sudo bash -c "$(curl -fsSL https://raw.githubusercontent.com/Univaq/GithubDownloaderBot/main/install.sh)"
 ```
 
-The menu provides:
+The installer downloads the official `main` branch to `/opt/github-downloader-bot`, then opens the built-in terminal dashboard. The menu provides installation/repair, update, service status and controls, log viewing, optional Telegram Local Bot API setup, and safe or complete removal.
 
-1. Easy installation.
-2. Service status.
-3. Start the bot.
-4. Stop the bot.
-5. Restart the bot.
-6. Log viewer (last 100 lines, custom line count, or live stream).
-7. Removal submenu (preserve data, or full removal).
-0. Exit.
+During installation, the script installs operating-system prerequisites, checks for Python 3.12 or newer, creates a dedicated unprivileged `githubbot` account, creates a virtual environment, installs the project, asks for the Telegram token without echoing it, writes a mode-600 `.env`, and installs/enables a systemd service. Existing `.env` files are preserved.
 
-During installation, the script installs operating-system prerequisites, checks the Python version, creates a dedicated unprivileged `githubbot` account, creates a virtual environment, installs the project, asks for the Telegram token without echoing it, writes a mode-600 `.env`, and installs/enables a systemd service. Existing `.env` files are preserved.
+The management dashboard and its operational functions are embedded in the root-level `install.sh`. The older `scripts/manage.sh` file is retained for compatibility but is not launched by the one-command installer.
 
-The service runs as `githubbot`. Application code and the virtual environment are root-owned; `data/` and `downloads/` are writable by the service account. Keep the checkout at `/opt/github-downloader-bot` after setup because the systemd unit stores absolute paths. The installer requires the checkout to be directly under `/opt`.
-
-### Logs and removal
-
-Use option 6 to inspect recent service logs or follow them live. The logs are collected by systemd-journald.
-
-The removal submenu offers two modes:
-
-- **Remove program, keep data:** removes the service, code, and virtual environment but preserves `.env`, SQLite data, and downloads.
-- **Remove everything:** deletes the service, code, virtual environment, `.env`, database, downloads, and installation directory. This is destructive and requires the exact confirmation word `DELETE`.
-
-Back up `.env`, `data/`, and `downloads/` before full removal if you may need them later. The manager does not globally purge system journal logs.
-
-See [docs/installer.md](docs/installer.md) for the full installer guide and limitations.
+See [docs/installer.md](docs/installer.md) for supported systems, operation details, and current limitations.
 
 ## Download and queue safety
 
@@ -351,7 +317,7 @@ The repository is organized around Telegram handlers, application services, infr
 | `workers/` | Background download worker. |
 | `src/github_bot/` | Newer application, infrastructure, and worker layers. |
 | `tests/` | Automated tests. |
-| `scripts/manage.sh` | Debian/Ubuntu interactive installer and service manager. |
+| `install.sh` | One-command Linux bootstrap and embedded management dashboard. |
 | `docs/` | Architecture, migration, installer, and deployment documentation. |
 
 ## Troubleshooting
