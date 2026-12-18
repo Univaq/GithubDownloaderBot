@@ -109,7 +109,6 @@ prepare_project() {
 launch_manager() {
   [[ -f "$BOOTSTRAP_INSTALL_DIR/bot.py" && -f "$BOOTSTRAP_INSTALL_DIR/pyproject.toml" ]] ||
     fail "The downloaded repository does not look like the expected application."
-  chmod 750 "$BOOTSTRAP_INSTALL_DIR/install.sh"
   say "Opening the built-in management dashboard..."
   cd "$BOOTSTRAP_INSTALL_DIR"
   exec bash "$BOOTSTRAP_INSTALL_DIR/install.sh" --menu
