@@ -38,6 +38,8 @@ from repositories.selections import create_selection
 logger = logging.getLogger(__name__)
 router = Router(name="releases")
 
+README_FILES_PER_PAGE = 10
+
 
 def back_to_repository_keyboard(full_name: str):
     repository_id = store_repository(full_name)
