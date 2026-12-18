@@ -58,6 +58,18 @@ CREATE TABLE IF NOT EXISTS search_history (
 CREATE INDEX IF NOT EXISTS idx_search_history_user_created
 ON search_history(user_id, created_at);
 
+CREATE TABLE IF NOT EXISTS search_rate_limits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    created_at REAL NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_search_rate_limits_user_created
+ON search_rate_limits(user_id, created_at);
+
+CREATE INDEX IF NOT EXISTS idx_search_rate_limits_created
+ON search_rate_limits(created_at);
+
 CREATE INDEX IF NOT EXISTS idx_favorites_user_created
 ON favorites(user_id, created_at);
 """
