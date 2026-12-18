@@ -1,10 +1,19 @@
 import asyncio
+from types import SimpleNamespace
 
 import aiosqlite
 import pytest
 
-from config import settings
+import repositories.database_connection as database_connection
 from repositories.database import initialize_database
+
+
+def use_database_path(monkeypatch, path):
+    monkeypatch.setattr(
+        database_connection,
+        "settings",
+        SimpleNamespace(database_path=path),
+    )
 
 
 @pytest.mark.asyncio
@@ -12,10 +21,8 @@ async def test_concurrent_initialization_applies_legacy_migrations_once(
     tmp_path, monkeypatch
 ):
     database_path = tmp_path / "legacy.db"
-    monkeypatch.setattr(settings, "database_path", database_path)
+    use_database_path(monkeypatch, database_path)
 
-    # Simulate a database created by an older release before the job columns
-    # were introduced.
     async with aiosqlite.connect(database_path) as db:
         await db.execute(
             """
@@ -37,28 +44,17 @@ async def test_concurrent_initialization_applies_legacy_migrations_once(
         )
         await db.commit()
 
-    # Both startup routines race against the same SQLite file.
-    await asyncio.gather(
-        initialize_database(),
-        initialize_database(),
-    )
+    await asyncio.gather(initialize_database(), initialize_database())
 
     async with aiosqlite.connect(database_path) as db:
         cursor = await db.execute("PRAGMA table_info(jobs)")
         columns = {row[1] for row in await cursor.fetchall()}
-
         assert {
-            "job_type",
-            "file_name",
-            "updated_at",
-            "error",
-            "queue_message_id",
-            "queue_chat_id",
+            "job_type", "file_name", "updated_at", "error",
+            "queue_message_id", "queue_chat_id",
         }.issubset(columns)
 
-        cursor = await db.execute(
-            "SELECT status, error FROM jobs WHERE id = 1"
-        )
+        cursor = await db.execute("SELECT status, error FROM jobs WHERE id = 1")
         status, error = await cursor.fetchone()
 
     assert status == "failed"
@@ -69,7 +65,8 @@ async def test_concurrent_initialization_applies_legacy_migrations_once(
 async def test_concurrent_initialization_creates_fresh_schema(
     tmp_path, monkeypatch
 ):
-    monkeypatch.setattr(settings, "database_path", tmp_path / "fresh.db")
+    database_path = tmp_path / "fresh.db"
+    use_database_path(monkeypatch, database_path)
 
     await asyncio.gather(
         initialize_database(),
@@ -77,43 +74,35 @@ async def test_concurrent_initialization_creates_fresh_schema(
         initialize_database(),
     )
 
-    async with aiosqlite.connect(settings.database_path) as db:
+    async with aiosqlite.connect(database_path) as db:
         cursor = await db.execute(
-            """
-            SELECT name
-            FROM sqlite_master
-            WHERE type = 'table'
-            """
+            "SELECT name FROM sqlite_master WHERE type = 'table'"
         )
         tables = {row[0] for row in await cursor.fetchall()}
 
     assert {
-        "jobs",
-        "selections",
-        "favorites",
-        "search_history",
+        "jobs", "selections", "favorites", "search_history",
         "search_rate_limits",
     }.issubset(tables)
 
 
 @pytest.mark.asyncio
 async def test_job_queue_index_matches_claim_order(tmp_path, monkeypatch):
-    monkeypatch.setattr(settings, "database_path", tmp_path / "indexes.db")
+    database_path = tmp_path / "indexes.db"
+    use_database_path(monkeypatch, database_path)
     await initialize_database()
 
-    async with aiosqlite.connect(settings.database_path) as db:
+    async with aiosqlite.connect(database_path) as db:
         cursor = await db.execute(
             """
             EXPLAIN QUERY PLAN
-            SELECT *
-            FROM jobs
+            SELECT * FROM jobs
             WHERE status = 'queued'
             ORDER BY id
             LIMIT 1
             """
         )
         plan = " ".join(str(row) for row in await cursor.fetchall())
-
         cursor = await db.execute(
             "SELECT name FROM sqlite_master WHERE type = 'index'"
         )
@@ -129,7 +118,7 @@ async def test_startup_retention_prunes_old_terminal_jobs_and_expired_selections
     tmp_path, monkeypatch
 ):
     database_path = tmp_path / "retention.db"
-    monkeypatch.setattr(settings, "database_path", database_path)
+    use_database_path(monkeypatch, database_path)
     await initialize_database()
 
     async with aiosqlite.connect(database_path) as db:
@@ -141,16 +130,11 @@ async def test_startup_retention_prunes_old_terminal_jobs_and_expired_selections
             VALUES (1, 1, ?, ?, ?)
             """,
             [
-                ("https://github.com/example/old-complete", "completed",
-                 "2000-01-01 00:00:00"),
-                ("https://github.com/example/old-failed", "failed",
-                 "2000-01-01 00:00:00"),
-                ("https://github.com/example/recent", "completed",
-                 "2099-01-01 00:00:00"),
-                ("https://github.com/example/queued", "queued",
-                 "2000-01-01 00:00:00"),
-                ("https://github.com/example/running", "running",
-                 "2000-01-01 00:00:00"),
+                ("https://github.com/example/old-complete", "completed", "2000-01-01 00:00:00"),
+                ("https://github.com/example/old-failed", "failed", "2000-01-01 00:00:00"),
+                ("https://github.com/example/recent", "completed", "2099-01-01 00:00:00"),
+                ("https://github.com/example/queued", "queued", "2000-01-01 00:00:00"),
+                ("https://github.com/example/running", "running", "2000-01-01 00:00:00"),
             ],
         )
         await db.executemany(
@@ -188,5 +172,4 @@ async def test_startup_retention_prunes_old_terminal_jobs_and_expired_selections
             "SELECT name FROM sqlite_master WHERE type = 'index'"
         )
         indexes = {row[0] for row in await cursor.fetchall()}
-
     assert "idx_jobs_terminal_updated" in indexes
