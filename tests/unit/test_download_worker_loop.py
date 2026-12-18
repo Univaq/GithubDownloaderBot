@@ -46,7 +46,7 @@ async def test_worker_loop_marks_processing_failure_and_notifies_user(monkeypatc
 
     async def fail(job_id, error):
         assert job_id == 13
-        assert error == "download failed"
+        assert error == "Download failed (RuntimeError)."
         stop_event.set()
         return True
 
@@ -60,7 +60,7 @@ async def test_worker_loop_marks_processing_failure_and_notifies_user(monkeypatc
     fail_mock.assert_awaited_once_with(13, "download failed")
     bot.send_message.assert_awaited_once_with(
         chat_id=35,
-        text="Download or upload failed. Please try again later.",
+        text="We couldn’t complete your download. Please try again in a moment.",
     )
     finish_mock.assert_not_awaited()
 
@@ -233,7 +233,7 @@ async def test_worker_loop_uses_injected_gateway_for_failure(monkeypatch):
 
         async def mark_failed(self, job_id, error):
             assert job_id == 18
-            assert error == "gateway path failed"
+            assert error == "Download failed (RuntimeError)."
             stop_event.set()
             return True
 
@@ -294,3 +294,52 @@ async def test_worker_loop_does_not_mark_injected_gateway_job_failed_when_comple
     legacy_finish.assert_not_awaited()
     legacy_fail.assert_not_awaited()
     bot.send_message.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_worker_loop_waits_for_claimed_jobs_before_shutdown():
+    stop_event = asyncio.Event()
+    bot = AsyncMock()
+    started = asyncio.Event()
+    release = asyncio.Event()
+    job = {"id": 20, "chat_id": 42, "repo_url": "https://github.com/example/repo/archive/main.zip"}
+
+    class Gateway:
+        def __init__(self):
+            self.claim_count = 0
+            self.completed = []
+
+        async def claim_next_payload(self):
+            self.claim_count += 1
+            if self.claim_count == 1:
+                return job
+            return None
+
+        async def mark_completed(self, job_id):
+            self.completed.append(job_id)
+            return True
+
+        async def mark_failed(self, job_id, error):
+            raise AssertionError("job should complete successfully")
+
+    async def process(_bot, _job):
+        started.set()
+        await release.wait()
+
+    gateway = Gateway()
+    process_mock = process
+
+    async def run_worker():
+        await worker.worker_loop(bot, stop_event, job_gateway=gateway)
+
+    task = asyncio.create_task(run_worker())
+    await asyncio.wait_for(started.wait(), timeout=1)
+    stop_event.set()
+    await asyncio.sleep(0)
+    assert not task.done()
+
+    release.set()
+    await asyncio.wait_for(task, timeout=1)
+
+    assert gateway.completed == [20]
+    assert gateway.claim_count == 1
