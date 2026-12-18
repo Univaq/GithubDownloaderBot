@@ -1,8 +1,6 @@
 
 import logging
 import re
-import time
-from collections import defaultdict, deque
 from urllib.parse import urlparse
 
 from aiogram import F, Router
@@ -17,6 +15,7 @@ from keyboards.inline import (
 )
 from keyboards.main import search_mode_keyboard
 from repositories.jobs import add_search_history, is_favorite
+from repositories.search_rate_limit import is_search_allowed
 from services.callback_cache import (
     get_search_results,
     store_search_results,
@@ -33,12 +32,7 @@ from services.github import (
 logger = logging.getLogger(__name__)
 router = Router(name="search")
 
-SEARCH_LIMIT = 5
-SEARCH_WINDOW_SECONDS = 60
 MAX_QUERY_LENGTH = 200
-
-_user_searches: dict[int, deque[float]] = defaultdict(deque)
-_last_search_cleanup = 0.0
 
 GITHUB_URL_PATTERN = re.compile(
     r"https?://github\.com/[^\s<>]+|"
@@ -280,7 +274,7 @@ async def perform_repository_search(
         )
         return
 
-    if not is_search_allowed(actual_user_id):
+    if not await is_search_allowed(actual_user_id):
         await update_search_message(
             message,
             (
