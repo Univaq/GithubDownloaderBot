@@ -25,7 +25,7 @@ The production composition root (`bot.py`) always injects `SQLiteWorkerJobGatewa
 
 ## Rollback
 
-If the new worker path fails verification, unset `USE_SQLITE_WORKER_GATEWAY` or set it to `false`, then restart the bot. Do not run both worker paths concurrently, and do not change the database schema as part of the first persistence cutover.
+If the SQLite worker path fails verification, roll back the deployment commit and restart a single bot instance. Do not run two worker paths concurrently, and do not change the database schema as part of this cutover.
 
 ## Current readiness
 
