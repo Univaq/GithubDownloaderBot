@@ -4,8 +4,8 @@ import logging
 import re
 import time
 from collections.abc import Awaitable, Callable
-from typing import Protocol
 from pathlib import Path, PurePosixPath
+from typing import Protocol
 from urllib.parse import unquote, urlparse
 
 import aiofiles
@@ -41,6 +41,7 @@ def safe_download_filename(
     if candidate in {"", ".", ".."}:
         candidate = fallback
     return candidate[:128]
+
 
 class WorkerJobGateway(Protocol):
     """Persistence operations required by worker orchestration."""
@@ -327,7 +328,10 @@ async def process_download_job(bot: Bot, job: dict) -> None:
             chat_id=job["chat_id"],
             document=ProgressInputFile(
                 path=path,
-                filename=safe_download_filename(job.get("file_name"), path.name),
+                filename=safe_download_filename(
+                    job.get("file_name"),
+                    path.name,
+                ),
                 progress_callback=on_upload_progress,
             ),
             caption="Your GitHub file is ready to go!",
@@ -405,10 +409,17 @@ async def _run_claimed_job(
     try:
         await process_download_job(bot, job)
     except Exception as exc:
-        logger.error("Download job %s failed (%s)", job_id, type(exc).__name__)
+        logger.error(
+            "Download job %s failed (%s)",
+            job_id,
+            type(exc).__name__,
+        )
 
         try:
-            marked_failed = await gateway.mark_failed(job_id, f"Download failed ({type(exc).__name__}).")
+            marked_failed = await gateway.mark_failed(
+                job_id,
+                f"Download failed ({type(exc).__name__}).",
+            )
             if not marked_failed:
                 logger.warning("Job %s could not be marked as failed.", job_id)
         except Exception:
