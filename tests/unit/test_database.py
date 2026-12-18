@@ -182,3 +182,11 @@ async def test_startup_retention_prunes_old_terminal_jobs_and_expired_selections
         ("running", "failed"),
     }
     assert selections == {"fresh"}
+
+    async with aiosqlite.connect(database_path) as db:
+        cursor = await db.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'index'"
+        )
+        indexes = {row[0] for row in await cursor.fetchall()}
+
+    assert "idx_jobs_terminal_updated" in indexes
