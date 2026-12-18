@@ -2,6 +2,7 @@
 
 from github_bot.application.ports.job_repository import JobRepository
 from github_bot.domain.entities.download_job import DownloadJob, JobStatus
+from github_bot.domain.entities.enqueue_result import EnqueueResult
 from github_bot.domain.exceptions import InvalidJobStateError, JobNotFoundError, QueueFullError
 
 
@@ -24,7 +25,7 @@ class JobService:
         user_id: int,
         queue_message_id: int | None,
         queue_chat_id: int | None,
-    ) -> int | None:
+    ) -> EnqueueResult:
         """Queue a valid selection while enforcing limits in one DB transaction."""
         return await self._repository.enqueue_selection(
             selection_id,
