@@ -24,3 +24,4 @@ jobs:
       - run: python -m compileall -q bot.py handlers keyboards repositories services workers src tests
       - run: BOT_TOKEN=123456:TEST_TOKEN python -c "import bot"
       - run: python -m pytest -q
+      - run: python scripts/benchmark_sqlite_queue.py --jobs 10000 --claims 250
