@@ -47,3 +47,13 @@ async def test_mark_failed_accepts_delivery_state():
     assert repository.calls == [
         (9, JobStatus.FAILED, JobStatus.DELIVERING, "ambiguous send")
     ]
+
+@pytest.mark.asyncio
+async def test_mark_completed_does_not_fall_back_to_running_state():
+    repository = RecordingRepository([False])
+    gateway = SQLiteWorkerJobGateway(repository)
+
+    assert not await gateway.mark_completed(10)
+    assert repository.calls == [
+        (10, JobStatus.COMPLETED, JobStatus.DELIVERING, None)
+    ]
