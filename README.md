@@ -359,7 +359,6 @@ A service restart sends a normal termination signal to the existing process befo
 ## Documentation
 
 - [Architecture overview](ARCHITECTURE.md)
-- [Worker migration plan](docs/worker-migration-plan.md)
 - [Production deployment runbook](docs/deployment.md)
 - [Interactive installer and manager](docs/installer.md)
 - [GitHub repository](https://github.com/Univaq/GithubDownloaderBot)
