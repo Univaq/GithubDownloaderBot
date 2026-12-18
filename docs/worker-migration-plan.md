@@ -12,7 +12,7 @@ The production composition root (`bot.py`) always injects `SQLiteWorkerJobGatewa
 
 1. **Exactly one claim owner.** A job must be claimed once. Do not call legacy `claim_next_job()` and new `SQLiteJobRepository.claim_next()` for the same worker iteration.
 2. **One state-transition owner.** After a job is claimed, use one repository family for completion/failure.
-3. **Compare-and-set transitions.** Completion and failure must require the current state to be `running`; stale workers must not overwrite a newer state.
+3. **Compare-and-set transitions.** Completion requires the current state to be `delivering`; failure requires the current state to be either `running` (download/preparation failure) or `delivering` (delivery failure). Stale workers must not overwrite a newer state.
 4. **Payload compatibility.** Preserve `id`, `user_id`, `chat_id`, `repo_url`, `job_type`, `file_name`, `status`, `error`, `queue_message_id`, and `queue_chat_id`.
 5. **Side effects stay intact.** Keep progress updates, Telegram document upload, user failure notification, queue-message cleanup, and temporary-file cleanup unchanged during the first persistence cutover.
 6. **Single active poller.** Do not run two bot instances against the same Telegram bot token during rollout; Telegram long polling can conflict.
