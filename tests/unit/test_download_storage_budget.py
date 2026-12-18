@@ -18,6 +18,7 @@ async def test_disk_reservations_prevent_concurrent_overcommit(tmp_path, monkeyp
         lambda _path: usage(1_000_000_000, 870 * 1024 * 1024, 130 * 1024 * 1024),
     )
     monkeypatch.setattr(downloader, "_reserved_download_bytes", 0)
+    monkeypatch.setattr(downloader, "_disk_budget_condition", asyncio.Condition())
 
     await downloader.acquire_download_storage()
     assert downloader._reserved_download_bytes == 49 * 1024 * 1024
