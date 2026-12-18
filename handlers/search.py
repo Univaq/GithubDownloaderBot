@@ -41,41 +41,6 @@ GITHUB_URL_PATTERN = re.compile(
 )
 
 
-def is_search_allowed(user_id: int) -> bool:
-    global _last_search_cleanup
-
-    now = time.monotonic()
-
-    # Prune inactive users periodically instead of retaining one deque for
-    # every account that has ever used search during this process lifetime.
-    if now - _last_search_cleanup >= SEARCH_WINDOW_SECONDS:
-        expired_users = []
-        for tracked_user_id, tracked_timestamps in _user_searches.items():
-            while (
-                tracked_timestamps
-                and now - tracked_timestamps[0] >= SEARCH_WINDOW_SECONDS
-            ):
-                tracked_timestamps.popleft()
-            if not tracked_timestamps:
-                expired_users.append(tracked_user_id)
-
-        for expired_user_id in expired_users:
-            del _user_searches[expired_user_id]
-
-        _last_search_cleanup = now
-
-    timestamps = _user_searches[user_id]
-
-    while timestamps and now - timestamps[0] >= SEARCH_WINDOW_SECONDS:
-        timestamps.popleft()
-
-    if len(timestamps) >= SEARCH_LIMIT:
-        return False
-
-    timestamps.append(now)
-    return True
-
-
 def extract_github_repository(text: str) -> tuple[str, str] | None:
     """Extract and validate a GitHub repository URL."""
     match = GITHUB_URL_PATTERN.search(text)
