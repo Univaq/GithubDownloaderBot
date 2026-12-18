@@ -5,6 +5,9 @@ import aiosqlite
 from config import settings
 
 
+SELECTION_TTL_HOURS = 24
+
+
 async def create_selection(
     user_id: int,
     chat_id: int,
@@ -55,8 +58,13 @@ async def get_selection(selection_id: str) -> dict | None:
         db.row_factory = aiosqlite.Row
 
         cursor = await db.execute(
-            "SELECT * FROM selections WHERE id = ?",
-            (selection_id,),
+            """
+            SELECT *
+            FROM selections
+            WHERE id = ?
+              AND created_at > datetime('now', ?)
+            """,
+            (selection_id, f"-{SELECTION_TTL_HOURS} hours"),
         )
         row = await cursor.fetchone()
 
