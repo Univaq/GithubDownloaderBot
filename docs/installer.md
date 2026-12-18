@@ -34,7 +34,7 @@ The menu contains:
 
 During installation, the script installs OS prerequisites, checks Python, creates the dedicated unprivileged `githubbot` account, creates a virtual environment, installs the project, asks for the Telegram token without echoing it, writes a mode-600 `.env`, and installs/enables a systemd service. Existing `.env` files are preserved. The service runs as `githubbot`; application code and the virtual environment are root-owned, while `data/` and `downloads/` are writable by the service account.
 
-Keep the checkout at its installation path after setup because systemd stores absolute paths in its unit file. The default installation path is the directory containing the script. `/opt/github-downloader-bot` is recommended.
+Keep the checkout at its installation path after setup because systemd stores absolute paths in its unit file. The installer requires the checkout to be directly under `/opt` (the documented path `/opt/github-downloader-bot` is recommended). This is required because the systemd unit enables `ProtectHome=true`, and the installer refuses paths under `/home` or paths supplied through an `INSTALL_DIR` environment override.
 
 ## Logs
 
