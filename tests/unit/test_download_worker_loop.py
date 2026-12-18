@@ -1,4 +1,6 @@
 import asyncio
+
+import aiosqlite
 from unittest.mock import AsyncMock
 
 import pytest
@@ -480,3 +482,28 @@ async def test_worker_persists_delivery_boundary_before_processing_returns(monke
         ("telegram-request", 22),
         ("completed", 22),
     ]
+
+
+
+@pytest.mark.asyncio
+async def test_worker_loop_recovers_after_transient_sqlite_claim_lock(monkeypatch, caplog):
+    stop_event = asyncio.Event()
+    bot = AsyncMock()
+
+    class Gateway:
+        def __init__(self):
+            self.claim_count = 0
+
+        async def claim_next_payload(self):
+            self.claim_count += 1
+            if self.claim_count == 1:
+                raise aiosqlite.OperationalError("database is locked")
+            stop_event.set()
+            return None
+
+    gateway = Gateway()
+    with caplog.at_level("ERROR", logger=worker.__name__):
+        await worker.worker_loop(bot, stop_event, job_gateway=gateway)
+
+    assert gateway.claim_count == 2
+    assert "Could not claim the next download job" in caplog.text
