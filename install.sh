@@ -861,7 +861,7 @@ for key, value in updates.items():
 fd, temporary = tempfile.mkstemp(dir=path.parent, prefix=".env.")
 try:
     with os.fdopen(fd, "w") as stream:
-        stream.write("\\n".join(result) + "\\n")
+        stream.write("\n".join(result) + "\n")
         stream.flush()
         os.fsync(stream.fileno())
     os.chmod(temporary, 0o600)
@@ -886,10 +886,10 @@ access_control_menu() {
   current_mode="$(sed -n 's/^ACCESS_MODE=//p' "$INSTALL_DIR/.env" | tail -n 1)"
   current_ids="$(sed -n 's/^ALLOWED_USER_IDS=//p' "$INSTALL_DIR/.env" | tail -n 1)"
   current_mode="${current_mode:-public}"
-  printf '\\n%s  BOT ACCESS CONTROL%s\\n' "$C_BOLD" "$C_RESET"
-  printf '  Current mode: %s\\n' "$current_mode"
-  printf '  Allowed Telegram user IDs: %s\\n\\n' "${current_ids:-none}"
-  printf '%s\\n' "  1) Public — everyone can use the bot" "  2) Private — only approved Telegram user IDs" "  0) Back"
+  printf '\n%s  BOT ACCESS CONTROL%s\n' "$C_BOLD" "$C_RESET"
+  printf '  Current mode: %s\n' "$current_mode"
+  printf '  Allowed Telegram user IDs: %s\n\n' "${current_ids:-none}"
+  printf '%s\n' "  1) Public — everyone can use the bot" "  2) Private — only approved Telegram user IDs" "  0) Back"
   read -r -p "Select access mode: " mode
   case "$mode" in
     1) mode="public" ;;
@@ -900,7 +900,7 @@ access_control_menu() {
 
   ids="$current_ids"
   if [[ "$mode" == "private" ]]; then
-    printf '\\n'
+    printf '\n'
     info "Enter numeric Telegram user IDs separated by commas."
     info "Example: 123456789,987654321"
     read -r -p "Allowed user IDs [${current_ids:-empty}]: " ids
@@ -910,8 +910,9 @@ access_control_menu() {
       return 1
     }
     IFS=',' read -ra access_ids <<<"$ids"
-    for item in "${access_ids[@]}"; do
-      item="${item//[[:space:]]/}"
+    for index in "${!access_ids[@]}"; do
+      item="${access_ids[$index]//[[:space:]]/}"
+      access_ids[$index]="$item"
       [[ "$item" =~ ^[1-9][0-9]*$ ]] || {
         die "Invalid Telegram user ID: $item. Use positive numeric IDs separated by commas."
         return 1
