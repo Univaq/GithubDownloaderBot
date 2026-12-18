@@ -831,6 +831,117 @@ local_api_menu() {
   done
 }
 
+
+write_access_settings() {
+  local mode="$1" user_ids="$2"
+  python3 - "$INSTALL_DIR/.env" "$mode" "$user_ids" <<'PY'
+import os
+import sys
+import tempfile
+from pathlib import Path
+
+path = Path(sys.argv[1])
+updates = {"ACCESS_MODE": sys.argv[2], "ALLOWED_USER_IDS": sys.argv[3]}
+lines = path.read_text().splitlines() if path.exists() else []
+result = []
+seen = set()
+for line in lines:
+    key = line.split("=", 1)[0].strip() if "=" in line else ""
+    if key in updates:
+        if key not in seen:
+            result.append(f"{key}={updates[key]}")
+            seen.add(key)
+    else:
+        result.append(line)
+for key, value in updates.items():
+    if key not in seen:
+        result.append(f"{key}={value}")
+fd, temporary = tempfile.mkstemp(dir=path.parent, prefix=".env.")
+try:
+    with os.fdopen(fd, "w") as stream:
+        stream.write("\\n".join(result) + "\\n")
+        stream.flush()
+        os.fsync(stream.fileno())
+    os.chmod(temporary, 0o600)
+    os.replace(temporary, path)
+finally:
+    if os.path.exists(temporary):
+        os.unlink(temporary)
+PY
+  chown "$SERVICE_USER:$SERVICE_GROUP" "$INSTALL_DIR/.env"
+  chmod 600 "$INSTALL_DIR/.env"
+}
+
+access_control_menu() {
+  local current_mode current_ids mode ids item
+  need_root || return 1
+  safe_install_path || return 1
+  [[ -f "$INSTALL_DIR/.env" ]] || {
+    die "Install and configure the bot before changing access settings."
+    return 1
+  }
+
+  current_mode="$(sed -n 's/^ACCESS_MODE=//p' "$INSTALL_DIR/.env" | tail -n 1)"
+  current_ids="$(sed -n 's/^ALLOWED_USER_IDS=//p' "$INSTALL_DIR/.env" | tail -n 1)"
+  current_mode="${current_mode:-public}"
+  printf '\\n%s  BOT ACCESS CONTROL%s\\n' "$C_BOLD" "$C_RESET"
+  printf '  Current mode: %s\\n' "$current_mode"
+  printf '  Allowed Telegram user IDs: %s\\n\\n' "${current_ids:-none}"
+  printf '%s\\n' "  1) Public — everyone can use the bot" "  2) Private — only approved Telegram user IDs" "  0) Back"
+  read -r -p "Select access mode: " mode
+  case "$mode" in
+    1) mode="public" ;;
+    2) mode="private" ;;
+    0) return 0 ;;
+    *) warn "Invalid selection."; return 1 ;;
+  esac
+
+  ids="$current_ids"
+  if [[ "$mode" == "private" ]]; then
+    printf '\\n'
+    info "Enter numeric Telegram user IDs separated by commas."
+    info "Example: 123456789,987654321"
+    read -r -p "Allowed user IDs [${current_ids:-empty}]: " ids
+    ids="${ids:-$current_ids}"
+    [[ -n "$ids" ]] || {
+      die "Private mode requires at least one allowed user ID. No settings were changed."
+      return 1
+    }
+    IFS=',' read -ra access_ids <<<"$ids"
+    for item in "${access_ids[@]}"; do
+      item="${item//[[:space:]]/}"
+      [[ "$item" =~ ^[1-9][0-9]*$ ]] || {
+        die "Invalid Telegram user ID: $item. Use positive numeric IDs separated by commas."
+        return 1
+      }
+    done
+    ids="$(IFS=,; printf '%s' "${access_ids[*]// /}")"
+  fi
+
+  write_access_settings "$mode" "$ids" || {
+    die "Could not save access settings."
+    return 1
+  }
+  log "Access mode saved: $mode."
+  if [[ "$mode" == "private" ]]; then
+    info "Approved user IDs: $ids"
+    warn "Anyone not on this list will be blocked, including users who previously used the bot."
+  else
+    info "The bot is now available to all Telegram users."
+  fi
+  if service_installed && confirm "Restart the bot now to apply the new access policy?"; then
+    systemctl restart "$SERVICE_NAME"
+    sleep 2
+    systemctl is-active --quiet "$SERVICE_NAME" && log "Access policy applied; bot is running." || {
+      warn "Settings were saved, but the service is not active."
+      systemctl --no-pager --full status "$SERVICE_NAME" || true
+      return 1
+    }
+  else
+    info "Restart the bot service to apply the new access policy."
+  fi
+}
+
 show_status() {
   if service_installed; then
     systemctl --no-pager --full status "$SERVICE_NAME" || true
@@ -1008,7 +1119,8 @@ main_menu() {
       6) restart_service; pause ;;
       7) logs_menu; pause ;;
       8) local_api_menu ;;
-      9) uninstall_menu; pause ;;
+      9) access_control_menu; pause ;;
+      10) uninstall_menu; pause ;;
       0) printf '\n  Goodbye.\n'; break ;;
       *) warn "Invalid selection. Choose one of the displayed options."; pause ;;
     esac
