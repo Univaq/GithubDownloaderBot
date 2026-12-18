@@ -14,7 +14,12 @@ from aiogram.types.input_file import InputFile
 from config import settings
 from keyboards.inline import download_completion_keyboard
 from repositories.jobs import claim_next_job, fail_job, finish_job
-from services.downloader import download_to_temp, delete_temp_file
+from services.downloader import (
+    acquire_download_storage,
+    delete_temp_file,
+    download_to_temp,
+    release_download_storage,
+)
 
 
 logger = logging.getLogger(__name__)
@@ -140,8 +145,11 @@ def release_tag_from_download_url(download_url: str) -> str | None:
 async def process_download_job(bot: Bot, job: dict) -> None:
     path: Path | None = None
     progress_message = None
+    storage_reserved = False
 
     try:
+        await acquire_download_storage()
+        storage_reserved = True
         progress_message = await bot.send_message(
             chat_id=job["chat_id"],
             text=(
@@ -362,6 +370,12 @@ async def process_download_job(bot: Bot, job: dict) -> None:
                 logger.exception(
                     "Could not delete temporary download file"
                 )
+
+        if storage_reserved:
+            try:
+                await release_download_storage()
+            except Exception:
+                logger.exception("Could not release download disk reservation")
 
 
 async def _run_claimed_job(
