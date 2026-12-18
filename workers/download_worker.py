@@ -142,38 +142,6 @@ def release_tag_from_download_url(download_url: str) -> str | None:
     return None
 
 
-async def _cleanup_download_storage(
-    path: Path | None,
-    storage_reserved: bool,
-) -> None:
-    """Delete the temporary file before releasing its disk reservation."""
-    file_removed = path is None
-
-    if path is not None:
-        try:
-            await delete_temp_file(path)
-        except Exception:
-            logger.exception("Could not delete temporary download file")
-        finally:
-            # Keep the reservation if the file still occupies disk space.
-            # Releasing it on an unlink failure could let another job
-            # overcommit the filesystem.
-            file_removed = not path.exists()
-
-    if storage_reserved:
-        if file_removed:
-            try:
-                await release_download_storage()
-            except Exception:
-                logger.exception("Could not release download disk reservation")
-        else:
-            logger.error(
-                "Keeping download disk reservation because the temporary "
-                "file could not be removed: %s",
-                path,
-            )
-
-
 async def process_download_job(bot: Bot, job: dict) -> None:
     path: Path | None = None
     progress_message = None
@@ -395,7 +363,19 @@ async def process_download_job(bot: Bot, job: dict) -> None:
                     exc_info=True,
                 )
 
-        await _cleanup_download_storage(path, storage_reserved)
+        if path is not None:
+            try:
+                await delete_temp_file(path)
+            except Exception:
+                logger.exception(
+                    "Could not delete temporary download file"
+                )
+
+        if storage_reserved:
+            try:
+                await release_download_storage()
+            except Exception:
+                logger.exception("Could not release download disk reservation")
 
 
 async def _run_claimed_job(
