@@ -194,6 +194,7 @@ async def main() -> None:
             BotCommand(command="start", description="Open GitHub Downloader"),
             BotCommand(command="repo", description="Search GitHub repositories"),
             BotCommand(command="menu", description="Open the main menu"),
+            BotCommand(command="help", description="Show help and commands"),
         ])
 
         bot_info = await bot.get_me()
