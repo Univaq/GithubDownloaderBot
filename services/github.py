@@ -21,6 +21,7 @@ API_RETRYABLE_STATUSES = {408, 500, 502, 503, 504}
 API_RETRY_AFTER_CAP_SECONDS = 10.0
 API_RETRY_BASE_SECONDS = 0.5
 MAX_README_BYTES = 1024 * 1024
+MAX_RELEASE_PAGES = 10
 
 
 class GitHubError(Exception):
@@ -58,6 +59,7 @@ class GitHubService:
                 pool=10.0,
             ),
             follow_redirects=True,
+            max_redirects=5,
         )
 
     async def close(self) -> None:
@@ -200,11 +202,28 @@ class GitHubService:
             if response.status_code in {403, 429}:
                 remaining = response.headers.get("X-RateLimit-Remaining")
                 retry_after = response.headers.get("Retry-After")
+                try:
+                    error_payload = response.json()
+                except ValueError:
+                    error_payload = {}
+
+                error_message = (
+                    error_payload.get("message", "").casefold()
+                    if isinstance(error_payload, dict)
+                    and isinstance(error_payload.get("message"), str)
+                    else ""
+                )
+                rate_limit_message = (
+                    "rate limit" in error_message
+                    or "secondary rate" in error_message
+                    or "abuse detection" in error_message
+                )
 
                 if (
                     remaining == "0"
                     or response.status_code == 429
                     or retry_after is not None
+                    or rate_limit_message
                 ):
                     raise GitHubRateLimitError(
                         "GitHub API rate limit exceeded."
@@ -373,7 +392,7 @@ class GitHubService:
         repo: str,
         per_page: int = 100,
     ) -> list[dict]:
-        """Fetch all repository releases, following API pagination."""
+        """Fetch at most ten pages of releases to bound API usage."""
         per_page = min(max(per_page, 1), 100)
 
         path = (
@@ -384,7 +403,7 @@ class GitHubService:
         releases = []
         page = 1
 
-        while True:
+        while page <= MAX_RELEASE_PAGES:
             data = await self._get(
                 path,
                 params={
