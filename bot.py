@@ -32,6 +32,11 @@ logger = logging.getLogger(__name__)
 
 
 def create_bot() -> Bot:
+    if not settings.bot_token:
+        raise RuntimeError(
+            "BOT_TOKEN is not configured. Set it in the environment or .env file."
+        )
+
     if settings.use_local_bot_api:
         local_api = TelegramAPIServer.from_base(
             settings.local_bot_api_url,
