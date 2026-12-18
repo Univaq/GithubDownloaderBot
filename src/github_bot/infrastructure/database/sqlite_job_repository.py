@@ -82,6 +82,14 @@ class SQLiteJobRepository(JobRepository):
                 "WHERE id = ? AND status = ?",
                 (status.value, error[:500] if error else None, job_id, expected_status.value),
             )
+            if status in {JobStatus.COMPLETED, JobStatus.FAILED}:
+                await db.execute(
+                    """
+                    DELETE FROM jobs
+                    WHERE status IN ('completed', 'failed')
+                      AND updated_at <= datetime('now', '-30 days')
+                    """
+                )
             await db.commit()
             return cursor.rowcount == 1
 
