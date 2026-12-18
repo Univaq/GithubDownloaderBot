@@ -14,9 +14,14 @@ import statistics
 import tempfile
 import time
 from pathlib import Path
+import sys
 from types import SimpleNamespace
 
 import aiosqlite
+
+# The legacy bootstrap package is intentionally not installed as a wheel;
+# benchmark it from the checked-out repository root, as the bot entrypoint does.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import repositories.database_connection as database_connection
 from github_bot.infrastructure.database.sqlite_job_repository import SQLiteJobRepository
