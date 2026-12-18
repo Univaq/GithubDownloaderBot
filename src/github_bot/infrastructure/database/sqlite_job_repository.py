@@ -45,6 +45,79 @@ class SQLiteJobRepository(JobRepository):
             row = await cursor.fetchone()
             return self._map_row(row) if row is not None else None
 
+    async def enqueue_selection(
+        self,
+        selection_id: str,
+        user_id: int,
+        queue_message_id: int | None,
+        queue_chat_id: int | None,
+        *,
+        max_queue_size: int,
+        max_active_per_user: int,
+    ) -> int | None:
+        """Atomically validate and consume a selection into the download queue.
+
+        Return None for an invalid/expired selection, -1 for a full global
+        queue, -2 for the per-user active-job limit, or the new job ID.
+        """
+        async with self._connections.connect() as db:
+            await db.execute("BEGIN IMMEDIATE")
+            cursor = await db.execute(
+                """
+                SELECT *
+                FROM selections
+                WHERE id = ?
+                  AND user_id = ?
+                  AND created_at > datetime('now', '-24 hours')
+                """,
+                (selection_id, user_id),
+            )
+            selection = await cursor.fetchone()
+            if selection is None:
+                await db.rollback()
+                return None
+
+            cursor = await db.execute(
+                "SELECT COUNT(*) FROM jobs WHERE status = 'queued'"
+            )
+            if int((await cursor.fetchone())[0]) >= max_queue_size:
+                await db.rollback()
+                return -1
+
+            cursor = await db.execute(
+                """
+                SELECT COUNT(*) FROM jobs
+                WHERE user_id = ? AND status IN ('queued', 'running')
+                """,
+                (user_id,),
+            )
+            if int((await cursor.fetchone())[0]) >= max_active_per_user:
+                await db.rollback()
+                return -2
+
+            cursor = await db.execute(
+                """
+                INSERT INTO jobs (
+                    user_id, chat_id, repo_url, job_type, file_name,
+                    queue_message_id, queue_chat_id
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    selection["user_id"],
+                    selection["chat_id"],
+                    selection["download_url"],
+                    selection["job_type"],
+                    selection["file_name"],
+                    queue_message_id,
+                    queue_chat_id,
+                ),
+            )
+            job_id = cursor.lastrowid
+            await db.execute("DELETE FROM selections WHERE id = ?", (selection_id,))
+            await db.commit()
+            return int(job_id) if job_id is not None else None
+
     async def claim_next(self) -> DownloadJob | None:
         async with self._connections.connect() as db:
             await db.execute("BEGIN IMMEDIATE")
