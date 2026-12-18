@@ -39,13 +39,37 @@ async def test_mark_completed_accepts_delivery_state():
 
 
 @pytest.mark.asyncio
-async def test_mark_failed_accepts_delivery_state():
+async def test_mark_failed_accepts_running_state():
     repository = RecordingRepository([True])
     gateway = SQLiteWorkerJobGateway(repository)
 
-    assert await gateway.mark_failed(9, "ambiguous send")
+    assert await gateway.mark_failed(9, "download failed")
     assert repository.calls == [
-        (9, JobStatus.FAILED, JobStatus.DELIVERING, "ambiguous send")
+        (9, JobStatus.FAILED, JobStatus.RUNNING, "download failed")
+    ]
+
+
+@pytest.mark.asyncio
+async def test_mark_failed_falls_back_to_delivering_state():
+    repository = RecordingRepository([False, True])
+    gateway = SQLiteWorkerJobGateway(repository)
+
+    assert await gateway.mark_failed(11, "delivery failed")
+    assert repository.calls == [
+        (11, JobStatus.FAILED, JobStatus.RUNNING, "delivery failed"),
+        (11, JobStatus.FAILED, JobStatus.DELIVERING, "delivery failed"),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_mark_failed_returns_false_for_unexpected_state():
+    repository = RecordingRepository([False, False])
+    gateway = SQLiteWorkerJobGateway(repository)
+
+    assert not await gateway.mark_failed(12, "unexpected")
+    assert repository.calls == [
+        (12, JobStatus.FAILED, JobStatus.RUNNING, "unexpected"),
+        (12, JobStatus.FAILED, JobStatus.DELIVERING, "unexpected"),
     ]
 
 @pytest.mark.asyncio
