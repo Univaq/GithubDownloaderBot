@@ -1,7 +1,11 @@
 
+import asyncio
 import base64
 import binascii
 import logging
+import random
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from urllib.parse import quote, urlparse
 
 import httpx
@@ -12,6 +16,10 @@ from config import settings
 logger = logging.getLogger(__name__)
 
 GITHUB_API = "https://api.github.com"
+MAX_API_ATTEMPTS = 3
+API_RETRYABLE_STATUSES = {408, 500, 502, 503, 504}
+API_RETRY_AFTER_CAP_SECONDS = 10.0
+API_RETRY_BASE_SECONDS = 0.5
 
 
 class GitHubError(Exception):
@@ -102,63 +110,125 @@ class GitHubService:
 
         return owner, repo
 
+    @staticmethod
+    def _retry_delay(
+        attempt: int,
+        response: httpx.Response | None = None,
+    ) -> float:
+        """Calculate a short bounded retry delay for GitHub API requests."""
+        if response is not None:
+            retry_after = response.headers.get("Retry-After")
+            if retry_after:
+                try:
+                    delay = float(retry_after)
+                except ValueError:
+                    try:
+                        retry_at = parsedate_to_datetime(retry_after)
+                        if retry_at.tzinfo is None:
+                            retry_at = retry_at.replace(tzinfo=timezone.utc)
+                        delay = (
+                            retry_at - datetime.now(timezone.utc)
+                        ).total_seconds()
+                    except (TypeError, ValueError, OverflowError):
+                        delay = -1.0
+
+                if delay >= 0:
+                    return min(delay, API_RETRY_AFTER_CAP_SECONDS)
+
+        backoff = API_RETRY_BASE_SECONDS * (2 ** (attempt - 1))
+        return min(
+            backoff + random.uniform(0.0, 0.25),
+            API_RETRY_AFTER_CAP_SECONDS,
+        )
+
     async def _get(
         self,
         path: str,
         params: dict | None = None,
     ):
-        try:
-            response = await self.client.get(path, params=params)
+        for attempt in range(1, MAX_API_ATTEMPTS + 1):
+            try:
+                response = await self.client.get(path, params=params)
+            except httpx.TransportError as exc:
+                if attempt >= MAX_API_ATTEMPTS:
+                    if isinstance(exc, httpx.TimeoutException):
+                        logger.warning("GitHub API request timed out: %s", path)
+                        raise GitHubError(
+                            "GitHub API request timed out."
+                        ) from exc
 
-        except httpx.TimeoutException as exc:
-            logger.warning("GitHub API request timed out: %s", path)
-            raise GitHubError(
-                "GitHub API request timed out."
-            ) from exc
+                    logger.warning("GitHub API connection failed: %s", path)
+                    raise GitHubError(
+                        "Could not connect to GitHub API."
+                    ) from exc
 
-        except httpx.RequestError as exc:
-            logger.warning("GitHub API connection failed: %s", path)
-            raise GitHubError(
-                "Could not connect to GitHub API."
-            ) from exc
-
-        if response.status_code == 404:
-            raise GitHubNotFoundError(
-                "The requested repository or resource was not found."
-            )
-
-        if response.status_code in {403, 429}:
-            remaining = response.headers.get("X-RateLimit-Remaining")
-            retry_after = response.headers.get("Retry-After")
+                delay = self._retry_delay(attempt)
+                logger.warning(
+                    "GitHub API transport error for %s; retrying attempt "
+                    "%s of %s after %.2f seconds.",
+                    path,
+                    attempt + 1,
+                    MAX_API_ATTEMPTS,
+                    delay,
+                )
+                await asyncio.sleep(delay)
+                continue
 
             if (
-                remaining == "0"
-                or response.status_code == 429
-                or retry_after is not None
+                response.status_code in API_RETRYABLE_STATUSES
+                and attempt < MAX_API_ATTEMPTS
             ):
-                raise GitHubRateLimitError(
-                    "GitHub API rate limit exceeded."
+                delay = self._retry_delay(attempt, response)
+                logger.warning(
+                    "GitHub API returned HTTP %s for %s; retrying attempt "
+                    "%s of %s after %.2f seconds.",
+                    response.status_code,
+                    path,
+                    attempt + 1,
+                    MAX_API_ATTEMPTS,
+                    delay,
+                )
+                await asyncio.sleep(delay)
+                continue
+
+            if response.status_code == 404:
+                raise GitHubNotFoundError(
+                    "The requested repository or resource was not found."
                 )
 
-        try:
-            response.raise_for_status()
-        except httpx.HTTPStatusError as exc:
-            logger.warning(
-                "GitHub API returned HTTP %s for %s",
-                response.status_code,
-                path,
-            )
-            raise GitHubError(
-                f"GitHub API returned HTTP {response.status_code}."
-            ) from exc
+            if response.status_code in {403, 429}:
+                remaining = response.headers.get("X-RateLimit-Remaining")
+                retry_after = response.headers.get("Retry-After")
 
-        try:
-            return response.json()
-        except ValueError as exc:
-            raise GitHubError(
-                "GitHub API returned an invalid JSON response."
-            ) from exc
+                if (
+                    remaining == "0"
+                    or response.status_code == 429
+                    or retry_after is not None
+                ):
+                    raise GitHubRateLimitError(
+                        "GitHub API rate limit exceeded."
+                    )
 
+            try:
+                response.raise_for_status()
+            except httpx.HTTPStatusError as exc:
+                logger.warning(
+                    "GitHub API returned HTTP %s for %s",
+                    response.status_code,
+                    path,
+                )
+                raise GitHubError(
+                    f"GitHub API returned HTTP {response.status_code}."
+                ) from exc
+
+            try:
+                return response.json()
+            except ValueError as exc:
+                raise GitHubError(
+                    "GitHub API returned an invalid JSON response."
+                ) from exc
+
+        raise GitHubError("GitHub API request failed after all retry attempts.")
 
     async def search_repositories(
         self,
