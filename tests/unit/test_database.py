@@ -1,0 +1,96 @@
+import asyncio
+
+import aiosqlite
+import pytest
+
+from config import settings
+from repositories.database import initialize_database
+
+
+@pytest.mark.asyncio
+async def test_concurrent_initialization_applies_legacy_migrations_once(
+    tmp_path, monkeypatch
+):
+    database_path = tmp_path / "legacy.db"
+    monkeypatch.setattr(settings, "database_path", database_path)
+
+    # Simulate a database created by an older release before the job columns
+    # were introduced.
+    async with aiosqlite.connect(database_path) as db:
+        await db.execute(
+            """
+            CREATE TABLE jobs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
+                chat_id INTEGER NOT NULL,
+                repo_url TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'queued',
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )
+            """
+        )
+        await db.execute(
+            """
+            INSERT INTO jobs (user_id, chat_id, repo_url, status)
+            VALUES (1, 1, 'https://github.com/example/repo', 'running')
+            """
+        )
+        await db.commit()
+
+    # Both startup routines race against the same SQLite file.
+    await asyncio.gather(
+        initialize_database(),
+        initialize_database(),
+    )
+
+    async with aiosqlite.connect(database_path) as db:
+        cursor = await db.execute("PRAGMA table_info(jobs)")
+        columns = {row[1] for row in await cursor.fetchall()}
+
+        assert {
+            "job_type",
+            "file_name",
+            "updated_at",
+            "error",
+            "queue_message_id",
+            "queue_chat_id",
+        }.issubset(columns)
+
+        cursor = await db.execute(
+            "SELECT status, error FROM jobs WHERE id = 1"
+        )
+        status, error = await cursor.fetchone()
+
+    assert status == "failed"
+    assert error == "Interrupted by process restart"
+
+
+@pytest.mark.asyncio
+async def test_concurrent_initialization_creates_fresh_schema(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setattr(settings, "database_path", tmp_path / "fresh.db")
+
+    await asyncio.gather(
+        initialize_database(),
+        initialize_database(),
+        initialize_database(),
+    )
+
+    async with aiosqlite.connect(settings.database_path) as db:
+        cursor = await db.execute(
+            """
+            SELECT name
+            FROM sqlite_master
+            WHERE type = 'table'
+            """
+        )
+        tables = {row[0] for row in await cursor.fetchall()}
+
+    assert {
+        "jobs",
+        "selections",
+        "favorites",
+        "search_history",
+        "search_rate_limits",
+    }.issubset(tables)
