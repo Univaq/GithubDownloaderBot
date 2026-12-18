@@ -504,6 +504,8 @@ update_app() {
   if systemctl is-active --quiet "$SERVICE_NAME"; then
     log "Update completed successfully. The bot service is running."
     info "Updated revision: $(git_cmd rev-parse --short HEAD)"
+    info "Reloading the management menu with the newly installed version..."
+    exec bash "$INSTALL_DIR/install.sh" --menu
   else
     warn "The update was applied, but the service is not active."
     systemctl --no-pager --full status "$SERVICE_NAME" || true
