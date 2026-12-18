@@ -168,3 +168,18 @@ async def test_low_disk_wait_recovers_when_other_event_loop_releases_reservation
     assert downloader._release_reserved_download_bytes(reservation)
     await asyncio.wait_for(waiter, timeout=3)
     assert downloader._reserved_download_bytes == 0
+
+
+
+def test_disk_reservation_underflow_does_not_clear_other_reservations(
+    tmp_path, monkeypatch
+):
+    reservation = 32 * 1024 * 1024
+    patch_download_settings(monkeypatch, tmp_path, reservation)
+    monkeypatch.setattr(downloader, "_reserved_download_bytes", reservation)
+
+    assert not downloader._release_reserved_download_bytes(reservation + 1)
+    assert downloader._reserved_download_bytes == reservation
+
+    assert downloader._release_reserved_download_bytes(reservation)
+    assert downloader._reserved_download_bytes == 0
