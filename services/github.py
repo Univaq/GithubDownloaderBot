@@ -626,13 +626,25 @@ class GitHubService:
             if not isinstance(content, str):
                 raise GitHubError("Invalid README content encoding response.")
             try:
-                # Reject oversized content before allocating the decoded copy.
+                # GitHub may wrap Base64 content in ASCII whitespace.
+                # Remove only the permitted whitespace, then keep strict
+                # validation so arbitrary invalid characters are rejected.
                 max_encoded_size = ((MAX_README_BYTES + 2) // 3) * 4
-                if len(content) > max_encoded_size:
+                if len(content) > max_encoded_size + 4096:
                     raise GitHubError(
                         "README content exceeds the configured size limit."
                     )
-                decoded = base64.b64decode(content, validate=True)
+                normalized_content = content.translate(
+                    str.maketrans("", "", " \\t\\r\\n")
+                )
+                if len(normalized_content) > max_encoded_size:
+                    raise GitHubError(
+                        "README content exceeds the configured size limit."
+                    )
+                decoded = base64.b64decode(
+                    normalized_content,
+                    validate=True,
+                )
                 if len(decoded) > MAX_README_BYTES:
                     raise GitHubError(
                         "README content exceeds the configured size limit."
