@@ -4,6 +4,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 import workers.download_worker as worker
+import workers.legacy_worker_persistence as legacy_persistence
 
 
 @pytest.mark.asyncio
@@ -12,7 +13,7 @@ async def test_worker_loop_marks_successful_job_completed(monkeypatch):
     stop_event = asyncio.Event()
     bot = AsyncMock()
 
-    monkeypatch.setattr(worker, "claim_next_job", AsyncMock(return_value=job))
+    monkeypatch.setattr(legacy_persistence, "claim_next_job", AsyncMock(return_value=job))
     process = AsyncMock()
     monkeypatch.setattr(worker, "process_download_job", process)
 
@@ -22,13 +23,13 @@ async def test_worker_loop_marks_successful_job_completed(monkeypatch):
         return True
 
     finish_mock = AsyncMock(side_effect=finish)
-    monkeypatch.setattr(worker, "finish_job", finish_mock)
+    monkeypatch.setattr(legacy_persistence, "finish_job", finish_mock)
 
-    await worker.worker_loop(bot, stop_event, job_gateway=worker.LegacyWorkerPersistence())
+    await worker.worker_loop(bot, stop_event, job_gateway=legacy_persistence.LegacyWorkerPersistence())
 
     process.assert_awaited_once_with(bot, job)
     finish_mock.assert_awaited_once_with(12)
-    worker.claim_next_job.assert_awaited_once()
+    legacy_persistence.claim_next_job.assert_awaited_once()
 
 
 @pytest.mark.asyncio
@@ -37,7 +38,7 @@ async def test_worker_loop_marks_processing_failure_and_notifies_user(monkeypatc
     stop_event = asyncio.Event()
     bot = AsyncMock()
 
-    monkeypatch.setattr(worker, "claim_next_job", AsyncMock(return_value=job))
+    monkeypatch.setattr(legacy_persistence, "claim_next_job", AsyncMock(return_value=job))
     monkeypatch.setattr(
         worker,
         "process_download_job",
@@ -52,10 +53,10 @@ async def test_worker_loop_marks_processing_failure_and_notifies_user(monkeypatc
 
     fail_mock = AsyncMock(side_effect=fail)
     finish_mock = AsyncMock(return_value=True)
-    monkeypatch.setattr(worker, "fail_job", fail_mock)
-    monkeypatch.setattr(worker, "finish_job", finish_mock)
+    monkeypatch.setattr(legacy_persistence, "fail_job", fail_mock)
+    monkeypatch.setattr(legacy_persistence, "finish_job", finish_mock)
 
-    await worker.worker_loop(bot, stop_event, job_gateway=worker.LegacyWorkerPersistence())
+    await worker.worker_loop(bot, stop_event, job_gateway=legacy_persistence.LegacyWorkerPersistence())
 
     fail_mock.assert_awaited_once_with(13, "Download failed (RuntimeError).")
     bot.send_message.assert_awaited_once_with(
@@ -76,11 +77,11 @@ async def test_worker_loop_stops_cleanly_when_idle(monkeypatch):
         return None
 
     claim_mock = AsyncMock(side_effect=claim_nothing)
-    monkeypatch.setattr(worker, "claim_next_job", claim_mock)
+    monkeypatch.setattr(legacy_persistence, "claim_next_job", claim_mock)
     process_mock = AsyncMock()
     monkeypatch.setattr(worker, "process_download_job", process_mock)
 
-    await worker.worker_loop(bot, stop_event, job_gateway=worker.LegacyWorkerPersistence())
+    await worker.worker_loop(bot, stop_event, job_gateway=legacy_persistence.LegacyWorkerPersistence())
 
     claim_mock.assert_awaited_once_with()
     process_mock.assert_not_awaited()
@@ -97,18 +98,18 @@ async def test_worker_loop_survives_failure_to_persist_failed_status(monkeypatch
         stop_event.set()
 
     bot.send_message.side_effect = notify_and_stop
-    monkeypatch.setattr(worker, "claim_next_job", AsyncMock(return_value=job))
+    monkeypatch.setattr(legacy_persistence, "claim_next_job", AsyncMock(return_value=job))
     monkeypatch.setattr(
         worker,
         "process_download_job",
         AsyncMock(side_effect=RuntimeError("network error")),
     )
     fail_mock = AsyncMock(side_effect=RuntimeError("database unavailable"))
-    monkeypatch.setattr(worker, "fail_job", fail_mock)
+    monkeypatch.setattr(legacy_persistence, "fail_job", fail_mock)
     finish_mock = AsyncMock()
-    monkeypatch.setattr(worker, "finish_job", finish_mock)
+    monkeypatch.setattr(legacy_persistence, "finish_job", finish_mock)
 
-    await worker.worker_loop(bot, stop_event, job_gateway=worker.LegacyWorkerPersistence())
+    await worker.worker_loop(bot, stop_event, job_gateway=legacy_persistence.LegacyWorkerPersistence())
 
     fail_mock.assert_awaited_once_with(14, "Download failed (RuntimeError).")
     bot.send_message.assert_awaited_once_with(
@@ -126,7 +127,7 @@ async def test_worker_loop_does_not_retry_job_when_completion_status_is_not_save
     stop_event = asyncio.Event()
     bot = AsyncMock()
 
-    monkeypatch.setattr(worker, "claim_next_job", AsyncMock(return_value=job))
+    monkeypatch.setattr(legacy_persistence, "claim_next_job", AsyncMock(return_value=job))
     process_mock = AsyncMock()
     monkeypatch.setattr(worker, "process_download_job", process_mock)
 
@@ -137,10 +138,10 @@ async def test_worker_loop_does_not_retry_job_when_completion_status_is_not_save
 
     finish_mock = AsyncMock(side_effect=finish_and_stop)
     fail_mock = AsyncMock()
-    monkeypatch.setattr(worker, "finish_job", finish_mock)
-    monkeypatch.setattr(worker, "fail_job", fail_mock)
+    monkeypatch.setattr(legacy_persistence, "finish_job", finish_mock)
+    monkeypatch.setattr(legacy_persistence, "fail_job", fail_mock)
 
-    await worker.worker_loop(bot, stop_event, job_gateway=worker.LegacyWorkerPersistence())
+    await worker.worker_loop(bot, stop_event, job_gateway=legacy_persistence.LegacyWorkerPersistence())
 
     process_mock.assert_awaited_once_with(bot, job)
     finish_mock.assert_awaited_once_with(15)
@@ -154,7 +155,7 @@ async def test_worker_loop_does_not_retry_when_saving_completion_raises(monkeypa
     stop_event = asyncio.Event()
     bot = AsyncMock()
 
-    monkeypatch.setattr(worker, "claim_next_job", AsyncMock(return_value=job))
+    monkeypatch.setattr(legacy_persistence, "claim_next_job", AsyncMock(return_value=job))
     process_mock = AsyncMock()
     monkeypatch.setattr(worker, "process_download_job", process_mock)
 
@@ -164,17 +165,17 @@ async def test_worker_loop_does_not_retry_when_saving_completion_raises(monkeypa
         raise RuntimeError("database unavailable")
 
     finish_mock = AsyncMock(side_effect=fail_to_save_completion)
-    monkeypatch.setattr(worker, "finish_job", finish_mock)
+    monkeypatch.setattr(legacy_persistence, "finish_job", finish_mock)
     fail_mock = AsyncMock()
-    monkeypatch.setattr(worker, "fail_job", fail_mock)
+    monkeypatch.setattr(legacy_persistence, "fail_job", fail_mock)
 
-    await worker.worker_loop(bot, stop_event, job_gateway=worker.LegacyWorkerPersistence())
+    await worker.worker_loop(bot, stop_event, job_gateway=legacy_persistence.LegacyWorkerPersistence())
 
     process_mock.assert_awaited_once_with(bot, job)
     finish_mock.assert_awaited_once_with(16)
     fail_mock.assert_not_awaited()
     bot.send_message.assert_not_awaited()
-    worker.claim_next_job.assert_awaited_once_with()
+    legacy_persistence.claim_next_job.assert_awaited_once_with()
 
 
 
@@ -206,8 +207,8 @@ async def test_worker_loop_uses_injected_gateway_for_claim_and_completion(monkey
     monkeypatch.setattr(worker, "process_download_job", process_mock)
     legacy_claim = AsyncMock(side_effect=AssertionError("legacy claim used"))
     legacy_finish = AsyncMock(side_effect=AssertionError("legacy finish used"))
-    monkeypatch.setattr(worker, "claim_next_job", legacy_claim)
-    monkeypatch.setattr(worker, "finish_job", legacy_finish)
+    monkeypatch.setattr(legacy_persistence, "claim_next_job", legacy_claim)
+    monkeypatch.setattr(legacy_persistence, "finish_job", legacy_finish)
 
     await worker.worker_loop(bot, stop_event, job_gateway=gateway)
 
@@ -244,8 +245,8 @@ async def test_worker_loop_uses_injected_gateway_for_failure(monkeypatch):
     )
     legacy_claim = AsyncMock(side_effect=AssertionError("legacy claim used"))
     legacy_fail = AsyncMock(side_effect=AssertionError("legacy failure used"))
-    monkeypatch.setattr(worker, "claim_next_job", legacy_claim)
-    monkeypatch.setattr(worker, "fail_job", legacy_fail)
+    monkeypatch.setattr(legacy_persistence, "claim_next_job", legacy_claim)
+    monkeypatch.setattr(legacy_persistence, "fail_job", legacy_fail)
 
     await worker.worker_loop(bot, stop_event, job_gateway=Gateway())
 
@@ -283,9 +284,9 @@ async def test_worker_loop_does_not_mark_injected_gateway_job_failed_when_comple
     legacy_claim = AsyncMock(side_effect=AssertionError("legacy claim used"))
     legacy_finish = AsyncMock(side_effect=AssertionError("legacy finish used"))
     legacy_fail = AsyncMock(side_effect=AssertionError("legacy failure used"))
-    monkeypatch.setattr(worker, "claim_next_job", legacy_claim)
-    monkeypatch.setattr(worker, "finish_job", legacy_finish)
-    monkeypatch.setattr(worker, "fail_job", legacy_fail)
+    monkeypatch.setattr(legacy_persistence, "claim_next_job", legacy_claim)
+    monkeypatch.setattr(legacy_persistence, "finish_job", legacy_finish)
+    monkeypatch.setattr(legacy_persistence, "fail_job", legacy_fail)
 
     await worker.worker_loop(bot, stop_event, job_gateway=Gateway())
 
