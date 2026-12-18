@@ -131,3 +131,79 @@ async def test_fair_claim_query_uses_queue_and_user_status_indexes(
 
     assert "idx_jobs_status_id" in plan
     assert "idx_jobs_user_status" in plan
+
+@pytest.mark.asyncio
+async def test_independent_repositories_claim_each_job_once(tmp_path, monkeypatch):
+    database_path = tmp_path / "independent-repositories.db"
+    monkeypatch.setattr(
+        database_connection,
+        "settings",
+        SimpleNamespace(database_path=database_path),
+    )
+    await initialize_database()
+
+    async with aiosqlite.connect(database_path) as db:
+        await db.executemany(
+            """
+            INSERT INTO jobs (user_id, chat_id, repo_url, status)
+            VALUES (?, ?, ?, 'queued')
+            """,
+            [
+                (user_id, user_id, f"https://github.com/example/independent-{user_id}.zip")
+                for user_id in range(1, 21)
+            ],
+        )
+        await db.commit()
+
+    repositories = [SQLiteJobRepository(database_path) for _ in range(3)]
+    claims = await asyncio.gather(
+        *(repositories[index % len(repositories)].claim_next() for index in range(30))
+    )
+
+    claimed_ids = [job.id for job in claims if job is not None]
+    assert len(claimed_ids) == 20
+    assert len(set(claimed_ids)) == 20
+
+
+@pytest.mark.asyncio
+async def test_claim_waits_for_external_sqlite_writer_then_succeeds(
+    tmp_path, monkeypatch
+):
+    database_path = tmp_path / "sqlite-lock-contention.db"
+    monkeypatch.setattr(
+        database_connection,
+        "settings",
+        SimpleNamespace(database_path=database_path),
+    )
+    await initialize_database()
+
+    async with aiosqlite.connect(database_path) as db:
+        await db.execute(
+            """
+            INSERT INTO jobs (user_id, chat_id, repo_url, status)
+            VALUES (1, 1, 'https://github.com/example/locked.zip', 'queued')
+            """
+        )
+        await db.commit()
+
+    writer = await aiosqlite.connect(database_path, timeout=1)
+    await writer.execute("BEGIN IMMEDIATE")
+
+    repository = SQLiteJobRepository(database_path)
+    claim_task = asyncio.create_task(repository.claim_next())
+    try:
+        await asyncio.sleep(0.05)
+        assert not claim_task.done(), "claim should wait while another writer owns the lock"
+
+        await writer.commit()
+        claimed = await asyncio.wait_for(claim_task, timeout=2)
+    finally:
+        if not claim_task.done():
+            claim_task.cancel()
+            await asyncio.gather(claim_task, return_exceptions=True)
+        await writer.close()
+
+    assert claimed is not None
+    assert claimed.id == 1
+    assert claimed.status is JobStatus.RUNNING
+
