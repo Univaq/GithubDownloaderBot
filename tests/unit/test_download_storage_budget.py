@@ -93,4 +93,3 @@ async def test_disk_reservation_rejects_genuinely_insufficient_free_space(
         await downloader.acquire_download_storage()
 
     assert downloader._reserved_download_bytes == 0
-
