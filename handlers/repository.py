@@ -7,7 +7,7 @@ from aiogram import F, Router
 from aiogram.types import CallbackQuery
 
 from keyboards.inline import repository_action_keyboard
-from repositories.jobs import is_favorite
+from repositories.favorites import is_favorite
 from services.callback_cache import get_repository
 from services.github import GitHubError, GitHubRateLimitError, GitHubService
 from services.repository_presenter import format_repository_card
