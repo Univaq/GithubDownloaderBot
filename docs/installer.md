@@ -1,49 +1,68 @@
-# One-command installer and management menu
+# One-command Linux installer and management dashboard
 
-The supported entry point is the root-level `install.sh`. On a fresh Debian or Ubuntu server, run:
+The root-level `install.sh` is the only supported entry point for installing and managing the bot on a Debian or Ubuntu server with systemd.
+
+## Install or open the dashboard
+
+Run this single command as root:
 
 ```bash
 sudo bash -c "$(curl -fsSL https://raw.githubusercontent.com/Univaq/GithubDownloaderBot/main/install.sh)"
 ```
 
-The bootstrap installs the small set of download tools, retrieves the official `main` branch into `/opt/github-downloader-bot`, and opens the interactive management menu. Re-running the command reuses an existing Git checkout and does not delete application data.
+The script performs the bootstrap and opens the interactive dashboard. The dashboard's functions are embedded in the same `install.sh`; users do not need to clone the repository, enter a project directory, or run a second management script.
 
-## Supported systems
+## What the installer does
 
-- Debian and Ubuntu with systemd and APT.
-- Outbound HTTPS access to GitHub, Telegram, and package repositories.
-- A Telegram bot token for the initial application setup.
-- Root privileges (the command above requests them before execution).
+On a fresh server, the script:
 
-## Management menu
+1. Checks that the system is Debian or Ubuntu and that systemd is available.
+2. Installs the small bootstrap prerequisites (APT, Git, curl, and CA certificates).
+3. Clones the official `main` branch into `/opt/github-downloader-bot`.
+4. Opens the built-in management dashboard.
+5. On Install / Repair, installs application prerequisites and checks for Python 3.12 or newer.
+6. If the system does not have a suitable Python, installs the `uv` Python manager and provisions a managed Python 3.12 runtime under `/opt/github-downloader-bot-python`.
+7. Creates the unprivileged `githubbot` service account, Python virtual environment, application dependencies, protected `.env` file, and systemd service.
+8. Enables the service and offers to start it.
 
-The interactive menu is provided by `scripts/manage.sh` in the checked-out project and is opened automatically by `install.sh`. It includes:
+The Telegram bot token is requested without echoing it. A GitHub token is optional. Existing `.env`, database, and download data are preserved during a repair/reinstall.
 
-1. Install the bot.
-2. Update the bot from its currently checked-out branch.
-3. View service status.
-4. Start the service.
-5. Stop the service.
-6. Restart the service.
-7. View recent, custom-length, or live logs.
-8. Uninstall the bot, with a choice to preserve data or remove all project data.
-9. Install and manage the optional Telegram Local Bot API.
-0. Exit.
+## Existing installations
 
-During application installation, the manager installs APT prerequisites, checks for Python 3.12 or newer, creates the dedicated unprivileged `githubbot` account, creates a virtual environment, installs the project, asks for the Telegram token without echoing it, writes a mode-600 `.env`, and installs/enables a systemd service. Existing `.env` files are preserved. The service runs as `githubbot`; application code and the virtual environment are root-owned, while `data/` and `downloads/` are writable by the service account.
+If `/opt/github-downloader-bot` is already a Git checkout, the bootstrap checks for local modifications before synchronizing it with `origin/main`. It refuses to overwrite a dirty working tree. If the current branch is not `main`, or has diverged, the previous branch is retained under a local `backup/pre-installer-*` branch before the checkout is moved to the production `main` branch.
 
-## Current limitations
+The updater inside the dashboard also requires a clean working tree and only updates `main` using a fast-forward merge. It does not reset or clean local changes.
 
-- The application installer currently checks for Python 3.12 or newer; it does not yet provision a newer Python interpreter automatically when the distribution's packages are older.
-- The manager's Update action updates the currently checked-out branch. It does not silently switch branches.
-- Local Telegram Bot API setup is optional and installs Docker Engine through APT when required.
-- The management menu is currently maintained in `scripts/manage.sh`; `install.sh` is the one-command bootstrap and launcher.
+## Dashboard options
+
+- **Install / Repair Bot** — install dependencies, configure the bot, create/update the virtual environment and systemd service.
+- **Update from GitHub (main)** — fetch and fast-forward to the latest production revision, reinstall dependencies, and restart the service.
+- **Service Status** — inspect the systemd service.
+- **Start / Stop / Restart Service** — control the bot without entering Linux commands.
+- **Logs & Diagnostics** — inspect recent logs, choose a line count, or follow live logs.
+- **Telegram Local Bot API** — optionally install Docker Engine, configure and launch the Telegram Local Bot API container, check the endpoint, and inspect its logs. The setup requires the Telegram API ID and API Hash from [my.telegram.org/apps](https://my.telegram.org/apps). The API container binds to localhost only.
+- **Uninstall / Remove** — choose between preserving application data or completely removing project data.
+
+The dashboard displays the installation state, current Git revision, bot service status, and whether the bot is configured for the cloud or local Telegram API.
+
+## Python runtime and supported systems
+
+- Debian or Ubuntu with APT and systemd.
+- Outbound HTTPS access to GitHub, Telegram, package repositories, and (if needed) the Astral installer/Python distribution host.
+- Python 3.12 or newer. The installer uses a system interpreter when it meets the requirement; otherwise it provisions Python 3.12 with `uv`.
+- Root privileges for package installation, service creation, and system configuration.
+
+The managed Python runtime is installed outside the project checkout so it does not interfere with Git updates. A full project removal deletes this runtime only when the installer created its ownership marker. Docker Engine is not removed because it may be shared by other applications.
 
 ## Removal and data safety
 
 The removal menu offers two distinct choices:
 
-- **Remove application, keep data:** removes the service, source code, and virtual environment while preserving `.env`, SQLite data, and downloads.
-- **Completely remove project data:** removes the service, code, virtual environment, `.env`, database, downloads, and installation directory. This destructive action requires an explicit confirmation phrase.
+- **Remove application, keep data:** stops and removes the bot service, source code, and virtual environment while preserving `.env`, SQLite data, and downloads. A configured Local Bot API container and its credentials are retained.
+- **Completely remove project data:** removes the bot service, source code, virtual environment, `.env`, database, downloads, Local Bot API container/configuration, and the installation directory. The managed Python runtime is also removed only if it was created by this installer. This destructive action requires confirmation and the exact word `DELETE`.
 
-The installer does not globally clear systemd journal logs. Back up `data/`, `downloads/`, and `.env` before choosing complete removal if you may need them later.
+Docker Engine itself is left installed. System journal history is not globally purged. Back up `.env`, `data/`, and `downloads/` before full removal if you may need them later.
+
+## Implementation note
+
+The root-level `install.sh` contains both the bootstrap and the complete interactive management dashboard. `scripts/manage.sh` remains in the repository as a legacy compatibility script; the one-command installer does not execute it.
