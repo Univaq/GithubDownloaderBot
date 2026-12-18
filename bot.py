@@ -1,6 +1,8 @@
 import asyncio
 import logging
 import time
+from collections.abc import Coroutine
+from typing import Any
 
 from aiogram import Bot, Dispatcher
 from aiogram.types import BotCommand
@@ -127,7 +129,7 @@ async def temporary_file_cleanup_loop(stop_event: asyncio.Event) -> None:
 
 
 async def _run_polling_with_worker_supervision(
-    polling: object,
+    polling: Coroutine[Any, Any, Any],
     worker_task: asyncio.Task,
     stop_event: asyncio.Event,
 ) -> None:
