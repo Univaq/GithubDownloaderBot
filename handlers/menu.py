@@ -8,7 +8,7 @@ from aiogram.types import CallbackQuery
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from keyboards.main import main_keyboard, search_mode_keyboard
-from repositories.jobs import get_search_history
+from repositories.search_history import get_search_history
 
 router = Router(name="menu")
 logger = logging.getLogger(__name__)
