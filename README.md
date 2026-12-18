@@ -78,7 +78,7 @@ GitHub file downloads use bounded streaming requests with a 60-second inactivity
 
 ## Worker persistence
 
-The production bot uses one SQLite job repository for both enqueueing and worker lifecycle operations. The application-level JobService handles download enqueue requests; the SQLite adapter validates ownership and expiry, enforces global and per-user limits, inserts the job, and consumes the selection inside one BEGIN IMMEDIATE transaction. The same repository is passed to the worker gateway for atomic claims and compare-and-set completion/failure transitions. The legacy enqueue function remains only as a compatibility entry point and is no longer used by the download callback.
+The production bot uses one SQLite job repository for both enqueueing and worker lifecycle operations. The application-level JobService returns a typed EnqueueResult (queued job ID or a specific rejection reason); the SQLite adapter validates ownership and expiry, enforces global and per-user limits, inserts the job, and consumes the selection inside one BEGIN IMMEDIATE transaction. The same repository is passed to the worker gateway for atomic claims and compare-and-set completion/failure transitions. The legacy enqueue function remains only as a compatibility entry point and is no longer used by the download callback.
 
 ## Download disk capacity
 
