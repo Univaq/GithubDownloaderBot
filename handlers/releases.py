@@ -32,11 +32,9 @@ from services.github import (
     GitHubNotFoundError,
     GitHubRateLimitError,
 )
-from repositories.jobs import (
-    create_selection,
-    enqueue_selection,
-    is_favorite,
-)
+from repositories.favorites import is_favorite
+from repositories.job_queue import enqueue_selection
+from repositories.selections import create_selection
 
 logger = logging.getLogger(__name__)
 router = Router(name="releases")
