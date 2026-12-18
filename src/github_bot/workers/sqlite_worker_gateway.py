@@ -1,4 +1,4 @@
-"""Adapt the SQLite job repository to the download worker payload contract.
+"""Adapt the SQLite job repository to the production worker contract.
 
 Claims and terminal state transitions are delegated to the same repository
 instance, keeping the production worker on one persistence implementation.
@@ -10,7 +10,7 @@ from github_bot.infrastructure.legacy_worker_payload import to_legacy_worker_pay
 
 
 class SQLiteWorkerJobGateway:
-    """Expose repository operations using the legacy worker's payload contract."""
+    """Expose repository operations using the worker's payload contract."""
 
     def __init__(self, repository: JobRepository) -> None:
         self._repository = repository
@@ -30,11 +30,7 @@ class SQLiteWorkerJobGateway:
         )
 
     async def mark_completed(self, job_id: int) -> bool:
-        # RUNNING remains accepted for compatibility with non-production test
-        # gateways; the SQLite production path transitions through DELIVERING.
-        # Production completion is valid only after the durable delivery
-        # boundary. Falling back to RUNNING could mark a job completed even
-        # when the Telegram delivery transition was never persisted.
+        """Complete only jobs whose Telegram delivery boundary was persisted."""
         return await self._repository.set_status(
             job_id,
             JobStatus.COMPLETED,
@@ -42,15 +38,10 @@ class SQLiteWorkerJobGateway:
         )
 
     async def mark_failed(self, job_id: int, error: str) -> bool:
+        """Fail only jobs in a state owned by the production worker."""
         return await self._repository.set_status(
             job_id,
             JobStatus.FAILED,
             expected_status=JobStatus.DELIVERING,
             error=error,
-        ) or await self._repository.set_status(
-            job_id,
-            JobStatus.FAILED,
-            expected_status=JobStatus.RUNNING,
-            error=error,
         )
-
