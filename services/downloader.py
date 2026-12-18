@@ -60,6 +60,12 @@ async def acquire_download_storage() -> None:
             )
 
             if usage.free < required:
+                if _reserved_download_bytes:
+                    # Active downloads may temporarily consume their reserved
+                    # capacity; wait for their files to be removed first.
+                    await _disk_budget_condition.wait()
+                    continue
+
                 raise OSError(
                     "Insufficient disk space to start a download. "
                     f"At least {required // (1024 * 1024)} MB of free "
