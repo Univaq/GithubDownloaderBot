@@ -24,6 +24,7 @@ def env_int(
     name: str,
     default: int,
     minimum: int = 1,
+    maximum: int | None = None,
 ) -> int:
     value = os.getenv(name, str(default)).strip()
 
@@ -37,6 +38,11 @@ def env_int(
     if number < minimum:
         raise RuntimeError(
             f"{name} must be at least {minimum}."
+        )
+
+    if maximum is not None and number > maximum:
+        raise RuntimeError(
+            f"{name} must be at most {maximum}."
         )
 
     return number
@@ -105,6 +111,7 @@ class Settings:
             max_concurrent_jobs=env_int(
                 "MAX_CONCURRENT_JOBS",
                 default=1,
+                maximum=8,
             ),
             max_queue_size=env_int(
                 "MAX_QUEUE_SIZE",
