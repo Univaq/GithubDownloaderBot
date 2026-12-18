@@ -14,7 +14,9 @@ from handlers.releases import (
     show_github_error,
 )
 from keyboards.inline import releases_keyboard
-from repositories.jobs import create_selection, enqueue_selection, is_favorite
+from repositories.favorites import is_favorite
+from repositories.job_queue import enqueue_selection
+from repositories.selections import create_selection
 from services.callback_cache import get_release, get_repository, store_release
 from services.github import (
     GitHubError,
