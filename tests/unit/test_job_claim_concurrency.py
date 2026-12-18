@@ -50,3 +50,50 @@ async def test_concurrent_workers_claim_each_job_at_most_once(tmp_path, monkeypa
         running_count = (await cursor.fetchone())[0]
 
     assert running_count == 10
+
+
+
+@pytest.mark.asyncio
+async def test_claim_skips_users_with_an_active_job_to_preserve_fairness(
+    tmp_path, monkeypatch
+):
+    database_path = tmp_path / "fair-claims.db"
+    monkeypatch.setattr(
+        database_connection,
+        "settings",
+        SimpleNamespace(database_path=database_path),
+    )
+    await initialize_database()
+
+    async with aiosqlite.connect(database_path) as db:
+        await db.executemany(
+            """
+            INSERT INTO jobs (user_id, chat_id, repo_url, status)
+            VALUES (?, ?, ?, 'queued')
+            """,
+            [
+                (1, 10, "https://github.com/example/user-1-first.zip"),
+                (1, 10, "https://github.com/example/user-1-second.zip"),
+                (2, 20, "https://github.com/example/user-2-first.zip"),
+            ],
+        )
+        await db.commit()
+
+    repository = SQLiteJobRepository(database_path)
+
+    first = await repository.claim_next()
+    second = await repository.claim_next()
+
+    assert first is not None and first.user_id == 1
+    assert second is not None and second.user_id == 2
+
+    assert await repository.set_status(
+        first.id,
+        JobStatus.COMPLETED,
+        expected_status=JobStatus.RUNNING,
+    )
+
+    third = await repository.claim_next()
+    assert third is not None
+    assert third.user_id == 1
+    assert third.id != first.id
