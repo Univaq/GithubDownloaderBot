@@ -12,6 +12,7 @@ from aiogram.types import CallbackQuery, Message
 from keyboards.inline import (
     repository_keyboard,
     repository_action_keyboard,
+    search_keyboard,
 )
 from keyboards.main import search_mode_keyboard
 from repositories.favorites import is_favorite
@@ -330,7 +331,10 @@ async def perform_repository_search(
                         break
 
         if not repositories:
-            await status_message.edit_text("No repositories found. Try another name or keyword.")
+            await status_message.edit_text(
+                "No repositories found. Try another name or keyword, or search by author/project name.",
+                reply_markup=search_keyboard(),
+            )
             return
 
         search_token = store_search_results(repositories)
@@ -346,7 +350,8 @@ async def perform_repository_search(
 
     except GitHubNotFoundError:
         await status_message.edit_text(
-            "We couldn’t find that GitHub repository. Check the name or link and try again."
+            "We couldn’t find that GitHub repository. You can search by author or project name instead.",
+            reply_markup=search_keyboard(),
         )
 
     except GitHubRateLimitError:
@@ -357,7 +362,8 @@ async def perform_repository_search(
     except GitHubError:
         logger.exception("GitHub repository lookup failed")
         await status_message.edit_text(
-            "We couldn’t retrieve data from GitHub. Please try again."
+            "We couldn’t retrieve data from GitHub. Please try again or search by author/project name.",
+            reply_markup=search_keyboard(),
         )
 
     except TelegramBadRequest:
@@ -456,6 +462,23 @@ async def automatic_github_link_handler(
     await perform_repository_search(
         message,
         message.text or "",
+    )
+
+
+@router.message(F.text.regexp(r"(?i)https?://\\S+"))
+async def invalid_or_unsupported_url_handler(
+    message: Message,
+    state: FSMContext,
+) -> None:
+    """Respond to URLs that are not handled as GitHub repository links."""
+    text = message.text or ""
+    if re.search(r"(?i)(?:https?://)?(?:www\\.)?github\\.com/", text):
+        return
+
+    await message.answer(
+        "⚠️ This link is not a supported GitHub repository URL. "
+        "Send a valid GitHub link, or use Search GitHub to enter the author or project name.",
+        reply_markup=search_keyboard(),
     )
 
 
