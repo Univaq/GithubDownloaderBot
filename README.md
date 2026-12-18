@@ -78,7 +78,7 @@ GitHub file downloads use bounded streaming requests with a 60-second inactivity
 
 ## Worker persistence
 
-The production bot uses one SQLite job repository for both enqueueing and worker lifecycle operations. The application-level JobService returns a typed EnqueueResult (queued job ID or a specific rejection reason); the SQLite adapter validates ownership and expiry, enforces global and per-user limits, inserts the job, and consumes the selection inside one BEGIN IMMEDIATE transaction. The same repository is passed to the worker gateway for atomic claims and compare-and-set transitions through running, delivering, and terminal states. The legacy enqueue function remains only as a compatibility entry point and is no longer used by the download callback.
+The production bot uses one SQLite job repository for both enqueueing and worker lifecycle operations. The application-level JobService returns a typed EnqueueResult (queued job ID or a specific rejection reason); the SQLite adapter validates ownership and expiry, enforces global and per-user limits, inserts the job, and consumes the selection inside one `BEGIN IMMEDIATE` transaction. The same repository is passed to the worker gateway for atomic claims and compare-and-set transitions through running, delivering, and terminal states. The legacy enqueue function remains only as a compatibility entry point and is no longer used by the download callback.
 
 ## Download disk capacity
 
@@ -93,7 +93,7 @@ python -m compileall -q bot.py handlers keyboards repositories services workers 
 python -m pytest -q
 ```
 
-GitHub Actions runs automatically on pushes to branches matching `work/**`, and can also be started manually with `workflow_dispatch`. The workflow uses Python 3.12 and runs compilation, a bot import smoke test, and the unit test suite.
+GitHub Actions runs automatically on pushes to branches matching `work/**`, and can also be started manually with `workflow_dispatch`. The workflow uses Python 3.12 and runs compilation, a bot import smoke test, the unit test suite, and a SQLite queue benchmark against the production repository using a 50,000-job backlog with concurrent claims.
 
 ## Architecture
 
