@@ -32,6 +32,7 @@ logger = logging.getLogger(__name__)
 
 TEMP_FILE_RETENTION_SECONDS = 7 * 24 * 60 * 60
 TEMP_FILE_CLEANUP_INTERVAL_SECONDS = 6 * 60 * 60
+TELEGRAM_API_TIMEOUT_SECONDS = 60
 
 
 def create_bot() -> Bot:
@@ -45,14 +46,20 @@ def create_bot() -> Bot:
             settings.local_bot_api_url,
             is_local=True,
         )
-        session = AiohttpSession(api=local_api)
+        session = AiohttpSession(
+            api=local_api,
+            timeout=TELEGRAM_API_TIMEOUT_SECONDS,
+        )
 
         return Bot(
             token=settings.bot_token,
             session=session,
         )
 
-    return Bot(token=settings.bot_token)
+    return Bot(
+        token=settings.bot_token,
+        session=AiohttpSession(timeout=TELEGRAM_API_TIMEOUT_SECONDS),
+    )
 
 
 def _remove_temporary_files(older_than_seconds: float | None) -> int:
