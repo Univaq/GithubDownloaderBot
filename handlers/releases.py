@@ -168,8 +168,8 @@ async def send_source_selection(
 
     await callback.message.edit_text(
         f"📦 <b>Source Code</b>\n"
-        f"Repository: <code>{full_name}</code>\n"
-        f"Version: <code>{ref}</code>\n\n"
+        f"Repository: <code>{html.escape(full_name)}</code>\n"
+        f"Version: <code>{html.escape(ref)}</code>\n\n"
         "Tap below to add this download to the queue.",
         reply_markup=builder.as_markup(),
         parse_mode="HTML",
